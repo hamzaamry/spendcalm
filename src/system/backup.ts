@@ -5,7 +5,7 @@ import * as repo from '../db/repo';
 import { buildBackup, parseBackup } from '../engine/backup';
 import { daysBetween, todayISO } from '../engine/period';
 
-const fileName = () => `myfinances-backup-${todayISO()}.json`;
+const fileName = () => `spendcalm-backup-${todayISO()}.json`;
 
 /** Share sheet with a full JSON backup (save to Drive, send to yourself…). */
 export async function exportBackup(db: SQLiteDatabase) {
@@ -13,7 +13,7 @@ export async function exportBackup(db: SQLiteDatabase) {
   if (f.exists) f.delete();
   f.create();
   await f.write(buildBackup(await repo.dumpAll(db)));
-  await Sharing.shareAsync(f.uri, { mimeType: 'application/json', dialogTitle: 'Save your MyFinances backup' });
+  await Sharing.shareAsync(f.uri, { mimeType: 'application/json', dialogTitle: 'Save your spendcalm backup' });
 }
 
 /** Pick a backup file and validate it. Restoring is the caller's job (after a confirm). */

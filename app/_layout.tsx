@@ -25,6 +25,7 @@ export default function RootLayout() {
   });
   if (!loaded)
     return <View style={{ flex: 1, backgroundColor: theme.colors.bg }} />;
+  // db file keeps its old name: renaming it would lose existing data
   return (
     <SQLiteProvider databaseName="myfinances.db" onInit={migrate}>
       <FinanceProvider>
