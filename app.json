@@ -22,9 +22,16 @@
       "expo-font",
       "expo-status-bar",
       "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#FF8A4C"
+        }
+      ],
       "./plugins/withReleaseSigning.js"
     ],
-    "scheme": "myfinances",
+    "scheme": "spendcalm",
     "backgroundColor": "#0E0B1F"
   }
 }
