@@ -1,8 +1,8 @@
 name: Release
 
-# A push to main releases by itself once 4 releasable changes (feat, fix,
-# improve, perf, revert) have piled up since the last tag. The button
-# (Actions -> Release -> Run workflow) releases whatever is pending.
+# Manual for now: the button (Actions -> Release -> Run workflow) releases
+# whatever is pending. To release by itself again, add `push: branches: [main]`
+# under `on:`; next-version.mjs then waits for 4 releasable changes.
 # .github/scripts/next-version.mjs decides the version; the rules are in
 # README.md -> Releases.
 #
@@ -11,8 +11,6 @@ name: Release
 # hand still builds it through release-apk.yml: that is the rebuild and
 # hotfix path.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
