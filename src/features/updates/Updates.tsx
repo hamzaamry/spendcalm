@@ -43,7 +43,7 @@ export function Updates() {
         <Text style={[T.muted, { marginBottom: 16 }]}>
           {ready ? `spendcalm ${u.version} has downloaded. The app closes while it installs. Your data stays.` : `spendcalm ${u.version} is out. You have ${installedVersion}.`}
         </Text>
-        <GradientButton label={ready ? 'Install' : 'Update'} onPress={ready ? installUpdate : () => { startDownload(db); }} />
+        <GradientButton label={ready ? 'Install' : 'Update'} onPress={ready ? installUpdate : () => void startDownload(db)} />
         <Pressable onPress={closePrompt} style={{ alignItems: 'center', padding: 14 }}><Text style={T.muted}>{ready ? 'Later' : 'Not now'}</Text></Pressable>
       </Sheet>
     </>
