@@ -163,9 +163,13 @@ export async function dumpAll(db: SQLiteDatabase): Promise<Record<string, Row[]>
   for (const { name } of tables) out[name] = await db.getAllAsync<Row>(`SELECT * FROM ${name}`);
   return out;
 }
-/** Replace everything with the dump; tables it doesn't have end up empty. Caller wraps this in a transaction. */
+// about this install, not the money: Android's folder access doesn't travel with a backup
+const INSTALL_SETTINGS = ['backup_dir', 'last_backup', 'backup_error'];
+/** Replace everything with the dump, except INSTALL_SETTINGS; tables it doesn't have end up empty. Caller wraps this in a transaction. */
 export async function restoreAll(db: SQLiteDatabase, tables: Record<string, Row[]>) {
   const known = Object.keys(await dumpAll(db));
+  const mine = await getSettings(db);
   for (const name of known) await db.runAsync(`DELETE FROM ${name}`);
   await insertRows(db, Object.fromEntries(Object.entries(tables).filter(([name]) => known.includes(name))));
+  for (const key of INSTALL_SETTINGS) await setSetting(db, key, mine[key] ?? '');
 }

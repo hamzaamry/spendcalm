@@ -41,6 +41,25 @@ export function SystemEditor() {
     setMsg('');
   });
 
+  const restore = run(async () => {
+    const { tables } = pending!;
+    await f.actions.restoreAll(tables);
+    setPending(null);
+    const saved = Object.fromEntries((tables.settings ?? []).map((r) => [r.key, r.value]));
+    const notes = ['Restored.'];
+    // a new install has no notification permission yet: ask, or show the reminders as off
+    if (saved.remind_daily === '1' || saved.remind_bills === '1') {
+      if (await askPermission()) await f.actions.refresh(); // schedules them
+      else {
+        await f.actions.setSetting('remind_daily', '0');
+        await f.actions.setSetting('remind_bills', '0');
+        notes.push('Reminders are off because notifications are not allowed for this app.');
+      }
+    }
+    if (saved.backup_dir && !s.backup_dir) notes.push('Choose a backup folder to turn weekly backups back on.');
+    setMsg(notes.join(' '));
+  });
+
   return (
     <View>
       <Text style={T.h2}>Reminders</Text>
@@ -72,7 +91,7 @@ export function SystemEditor() {
           <Text style={T.body}>Replace everything on this phone with that backup?</Text>
           <Text style={T.muted}>{pending.tables.transactions?.length ?? 0} transactions, {pending.tables.accounts.length} accounts. What's here now will be gone.</Text>
           <View style={{ height: 10 }} />
-          <GradientButton label="Yes, restore" onPress={run(async () => { await f.actions.restoreAll(pending.tables); setPending(null); }, 'Restored.')} />
+          <GradientButton label="Yes, restore" onPress={restore} />
           <Text style={[T.muted, { textAlign: 'center', marginTop: 10 }]} onPress={() => setPending(null)}>Cancel</Text>
         </GlassCard>
       )}

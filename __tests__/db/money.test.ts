@@ -151,3 +151,20 @@ test('restore replaces everything and rejects unknown columns without changing a
   await money.restoreAll(db, dump);
   expect((await load(db)).goals).toEqual([]);
 });
+
+test('restore keeps this install\'s backup folder and never takes the one in the file', async () => {
+  const db = await setup();
+  await repo.setSetting(db, 'backup_dir', 'content://old-install');
+  await repo.setSetting(db, 'last_backup', '2026-12-20');
+  await repo.setSetting(db, 'remind_daily', '1');
+  const dump = await repo.dumpAll(db);
+
+  const fresh = openDb();
+  await migrate(fresh);
+  await money.restoreAll(fresh, dump);
+  expect(await repo.getSettings(fresh)).toMatchObject({ backup_dir: '', last_backup: '', remind_daily: '1' });
+
+  await repo.setSetting(db, 'backup_dir', 'content://current');
+  await money.restoreAll(db, dump);
+  expect(await repo.getSettings(db)).toMatchObject({ backup_dir: 'content://current' });
+});
