@@ -42,3 +42,7 @@ Release APK: `npx expo prebuild -p android`, then `cd android && ./gradlew assem
 - `src/db/`: SQLite schema, migrations and queries
 - `src/state/FinanceProvider.tsx`: loads data and derives everything the screens show
 - `app/`: screens (expo-router)
+
+## License
+
+[MIT](LICENSE). Do what you want with it.
