@@ -10,6 +10,8 @@ const fromNum = (n: number) => { const t = new Date(n * DAY); return fmt(t.getUT
 
 export const todayISO = (now = new Date()): ISODate => fmt(now.getFullYear(), now.getMonth() + 1, now.getDate());
 export const addDays = (d: ISODate, n: number): ISODate => fromNum(toNum(d) + n);
+/** Real calendar date in YYYY-MM-DD: rejects 2026-13-45. */
+export const isValidDate = (d: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(d) && addDays(d, 0) === d;
 export const daysBetween = (a: ISODate, b: ISODate): number => toNum(b) - toNum(a);
 
 const monthLen = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();

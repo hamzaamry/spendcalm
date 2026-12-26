@@ -38,6 +38,7 @@ export function Field({ label, ...p }: TextInputProps & { label: string }) {
   );
 }
 
+export const toOptions = (xs: { id: string; name: string }[]) => xs.map((x) => ({ label: x.name, value: x.id }));
 export function Choice<V extends string | number | null>({ label, value, options, onChange }: { label?: string; value: V; options: { label: string; value: V }[]; onChange: (v: V) => void }) {
   return (
     <View>

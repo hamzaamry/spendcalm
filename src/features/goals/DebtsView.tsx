@@ -1,24 +1,23 @@
-import { Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { newId } from '../../db/repo';
-import type { Debt } from '../../engine/debts';
 import { formatTND, parseAmount } from '../../engine/money';
 import { useFinance } from '../../state/FinanceProvider';
-import { Choice, Field, Sheet, SwitchRow, T } from '../../ui/Form';
+import { Choice, Field, Sheet, SwitchRow, T, toOptions } from '../../ui/Form';
 import { GlassCard } from '../../ui/GlassCard';
 import { GradientButton } from '../../ui/GradientButton';
 import { ProgressBar } from '../../ui/ProgressBar';
 import { theme } from '../../ui/theme';
 import { AmountSheet } from './AmountSheet';
+import { AddRow } from '../../ui/AddRow';
+import { SCHEDULES, toSchedule } from './schedule';
 
-const SCHED = [{ label: 'No schedule', value: 'none' }, { label: 'Next month', value: 'next' }, { label: 'Over 3 months', value: '3' }, { label: 'Over 6 months', value: '6' }];
-const toSchedule = (v: string): Debt['schedule'] => (v === 'none' ? { kind: 'none' } : v === 'next' ? { kind: 'next' } : { kind: 'months', n: Number(v) });
+const SCHED = [{ label: 'No schedule', value: 'none' }, ...SCHEDULES];
 
 export function DebtsView() {
   const f = useFinance();
-  const everyday = f.accounts.filter((a) => a.type === 'everyday');
-  const accOpts = everyday.map((a) => ({ label: a.name, value: a.id }));
+  const { everyday } = f;
+  const accOpts = toOptions(everyday);
   const [adding, setAdding] = useState(false);
   const [kind, setKind] = useState<'owe' | 'owed'>('owe');
   const [person, setPerson] = useState('');
@@ -37,7 +36,7 @@ export function DebtsView() {
     const m = parseAmount(amount);
     if (!person.trim()) return setError('Who is it with?');
     if (m === null) return setError('Enter an amount, e.g. 12.500');
-    await f.actions.addDebt({ id: newId(), kind, person: person.trim(), goalId: null, amount: m, accountId: account, lock: kind === 'owe' && lock, schedule: kind === 'owe' ? toSchedule(sched) : { kind: 'none' }, startDate: f.today });
+    await f.actions.addDebt({ id: newId(), kind, person: person.trim(), goalId: null, amount: m, accountId: account, lock: kind === 'owe' && sched !== 'none' && lock, schedule: kind === 'owe' ? toSchedule(sched) : { kind: 'none' }, startDate: f.today });
     setAdding(false);
   };
   const open = () => { setKind('owe'); setPerson(''); setAmount(''); setSched('next'); setLock(true); setError(''); setAdding(true); };
@@ -64,7 +63,7 @@ export function DebtsView() {
           </GlassCard>
         </Pressable>
       ))}
-      <Pressable onPress={open} style={[T.row, { paddingVertical: 10 }]}><Plus color={theme.colors.muted} size={16} /><Text style={[T.muted, { marginLeft: 6, fontSize: 13 }]}>Add debt</Text></Pressable>
+      <AddRow label="Add debt" onPress={open} />
 
       <Sheet visible={adding} onClose={() => setAdding(false)}>
         <Text style={T.h2}>Add debt</Text>

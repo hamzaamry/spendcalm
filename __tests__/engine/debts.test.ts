@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { debtRemaining, installmentDue, type Debt } from '../../src/engine/debts';
+import { debtRemaining, debtState, installmentDue, type Debt } from '../../src/engine/debts';
 
 const period = { start: '2027-01-25', end: '2027-02-24' };
 const d = (o: Partial<Debt>): Debt => ({ id: 'd', kind: 'owe', person: 'Alex', goalId: null, amount: 500_000, accountId: 'main', lock: true, schedule: { kind: 'next' }, startDate: '2026-12-26', ...o });
@@ -18,4 +18,11 @@ test('installmentDue', () => {
 test('debtRemaining', () => {
   expect(debtRemaining(d({}), 200_000)).toBe(300_000);
   expect(debtRemaining(d({}), 900_000)).toBe(0);
+});
+
+test('debtState: other debts ignored, reservation survives payment', () => {
+  const pay = (debtId: string, date: string, amount: number) => ({ debtId, date, amount });
+  const pays = [pay('d', '2027-01-10', 100_000), pay('d', '2027-02-01', 150_000), pay('other', '2027-02-01', 999)];
+  expect(debtState(d({}), pays, period)).toMatchObject({ paidTotal: 250_000, paidThisPeriod: 150_000, remaining: 250_000, due: 250_000, reserved: 400_000 });
+  expect(debtState(d({ lock: false }), pays, period)).toMatchObject({ due: 250_000, reserved: 0 });
 });

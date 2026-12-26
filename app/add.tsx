@@ -3,32 +3,33 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { addDays } from '../src/engine/period';
-import { formatTND, parseAmount } from '../src/engine/money';
+import { addDays, isValidDate } from '../src/engine/period';
+import { formatTND, parseAmount, toInput } from '../src/engine/money';
 import type { Tx } from '../src/engine/plan';
 import { useFinance } from '../src/state/FinanceProvider';
 import { CatIcon } from '../src/ui/CatIcon';
-import { Choice, Field, T } from '../src/ui/Form';
+import { Choice, Field, T, toOptions } from '../src/ui/Form';
 import { GradientButton } from '../src/ui/GradientButton';
 import { Numpad } from '../src/ui/Numpad';
+import { OncePressable } from '../src/ui/Once';
 import { PlaceExtra } from '../src/features/goals/PlaceExtra';
 import { Pill } from '../src/ui/Pill';
 import { theme } from '../src/ui/theme';
+import { Segmented } from '../src/ui/Segmented';
 
 type Kind = Tx['type'];
 const EXTRA = '__extra';
-const toText = (m: number) => String(m / 1000);
 
 export default function Add() {
   const f = useFinance();
   const insets = useSafeAreaInsets();
   const p = useLocalSearchParams<{ type?: Kind; txId?: string; sourceId?: string; amount?: string; date?: string }>();
   const editing = p.txId ? f.data.txs.find((t) => t.id === p.txId) : undefined;
-  const everyday = f.accounts.filter((a) => a.type === 'everyday');
+  const { everyday } = f;
   const source = f.data.incomes.find((s) => s.id === (editing?.incomeId ?? p.sourceId));
 
   const [kind, setKind] = useState<Kind>(editing?.type ?? p.type ?? 'expense');
-  const [amount, setAmount] = useState(editing ? toText(editing.amount) : p.amount ? toText(Number(p.amount)) : '');
+  const [amount, setAmount] = useState(editing ? toInput(editing.amount) : p.amount ? toInput(Number(p.amount)) : '');
   const [accountId, setAccountId] = useState(editing?.accountId ?? source?.accountId ?? everyday[0]?.id ?? '');
   const [toAccountId, setToAccountId] = useState(editing?.toAccountId ?? f.accounts.find((a) => a.id !== accountId)?.id ?? '');
   const [categoryId, setCategoryId] = useState<string | undefined>(editing?.type === 'expense' ? editing.categoryId : undefined);
@@ -38,7 +39,7 @@ export default function Add() {
   const [more, setMore] = useState(!!note || date !== f.today);
   const [placing, setPlacing] = useState(false);
 
-  const cats = f.data.categories.filter((c) => c.kind === 'expense' && c.spending && c.id !== 'untracked');
+  const cats = f.spendCategories;
   // favorites: active rules + top 3 category/amount pairs of this period
   const favorites = useMemo(() => {
     const fromRules = f.data.rules.filter((r) => r.active).map((r) => ({ label: r.name, categoryId: r.categoryId, amount: r.amount }));
@@ -50,13 +51,16 @@ export default function Add() {
     const top = [...counts.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => {
       const [categoryId, a] = k.split('|');
       return { label: cats.find((c) => c.id === categoryId)?.name ?? '', categoryId, amount: Number(a) };
-    });
+    }).filter((x) => x.label); // archived categories aren't offered
     return [...fromRules, ...top].filter((x, i, all) => all.findIndex((y) => y.categoryId === x.categoryId && y.amount === x.amount) === i).slice(0, 6);
   }, [f.data.rules, f.data.txs]);
 
+  // entries that moved goals, debts or investments can't be rewritten in place: delete and add again
+  const linked = !!editing && (editing.planDelta != null
+    || [...f.data.goalMoves, ...f.data.invEntries, ...f.data.debtPayments, ...f.data.debts].some((x) => x.txId === editing.id));
   const millimes = parseAmount(amount);
   const target = kind === 'expense' ? categoryId : kind === 'income' ? incomePick : toAccountId && toAccountId !== accountId ? toAccountId : undefined;
-  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date);
+  const validDate = isValidDate(date);
   const canSave = millimes !== null && !!target && !!accountId && validDate;
 
   const save = async () => {
@@ -69,13 +73,22 @@ export default function Add() {
       ? { ...base, type: 'income', categoryId: 'income', source: 'manual', note: base.note ?? 'Extra' }
       : { ...base, type: 'income', categoryId: 'income', source: 'regular_income', incomeId: incomePick };
     else tx = { ...base, type: 'transfer', toAccountId, categoryId: 'transfer', source: 'manual' };
-    if (editing) await f.actions.updateTx({ ...tx, id: editing.id });
+    if (editing) await f.actions.updateTx({ ...editing, billId: undefined, ruleId: undefined, incomeId: undefined, toAccountId: undefined, ...tx, id: editing.id });
     else await f.actions.addTx(tx);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     router.back();
   };
 
   const accName = (id: string) => f.accounts.find((a) => a.id === id)?.name ?? '';
+  if (editing && linked) return (
+    <View style={{ flex: 1, backgroundColor: '#1A1433', padding: 16, paddingTop: 24 }}>
+      <Text style={T.h2}>{editing.note ?? 'Entry'} · {formatTND(editing.amount)}</Text>
+      <Text style={T.muted}>{editing.date}. This entry is tied to your budget, a goal, a debt or an investment. To change it, delete it and add it again.</Text>
+      <View style={{ height: 16 }} />
+      <GradientButton label="Delete" onPress={async () => { await f.actions.deleteTx(editing.id); router.back(); }} />
+      <Pressable onPress={() => router.back()} style={{ alignItems: 'center', padding: 14 }}><Text style={T.muted}>Close</Text></Pressable>
+    </View>
+  );
   if (placing) return (
     <View style={{ flex: 1, backgroundColor: '#1A1433', padding: 16, paddingTop: insets.top + 16, paddingBottom: insets.bottom + 10 }}>
       <PlaceExtra amount={millimes!} accountId={accountId} date={date} note={note.trim() || undefined}
@@ -85,13 +98,7 @@ export default function Add() {
   return (
     <View style={{ flex: 1, backgroundColor: '#1A1433', paddingTop: 12, paddingHorizontal: 16, paddingBottom: insets.bottom + 10 }}>
       <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.25)', marginBottom: 10 }} />
-      <View style={{ flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.07)', borderRadius: 14, padding: 3 }}>
-        {(['expense', 'income', 'transfer'] as Kind[]).map((k) => (
-          <Pressable key={k} onPress={() => setKind(k)} style={{ flex: 1, paddingVertical: 8, borderRadius: 11, alignItems: 'center', backgroundColor: kind === k ? '#fff' : 'transparent' }}>
-            <Text style={{ fontFamily: theme.font.bold, fontSize: 13, color: kind === k ? '#1A1033' : theme.colors.text }}>{k[0].toUpperCase() + k.slice(1)}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <Segmented value={kind} options={['expense', 'income', 'transfer']} onChange={setKind} />
 
       <Text style={{ textAlign: 'center', color: theme.colors.text, fontFamily: theme.font.extrabold, fontSize: 40, marginVertical: 8, fontVariant: ['tabular-nums'] }}>
         {kind === 'income' ? '+' : ''}{formatTND(millimes ?? 0)}
@@ -99,7 +106,7 @@ export default function Add() {
 
       <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
         {kind !== 'transfer' && everyday.length > 1 && (
-          <Choice value={accountId} options={everyday.map((a) => ({ label: a.name, value: a.id }))} onChange={setAccountId} />
+          <Choice value={accountId} options={toOptions(everyday)} onChange={setAccountId} />
         )}
         {kind === 'expense' && (
           <>
@@ -107,7 +114,7 @@ export default function Add() {
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 4 }}>
                 {favorites.map((x) => (
                   <Pill key={x.categoryId + x.amount} label={`${x.label} ${formatTND(x.amount)}`} active={categoryId === x.categoryId && parseAmount(amount) === x.amount}
-                    onPress={() => { setCategoryId(x.categoryId); setAmount(toText(x.amount)); }} />
+                    onPress={() => { setCategoryId(x.categoryId); setAmount(toInput(x.amount)); }} />
                 ))}
               </ScrollView>
             )}
@@ -128,8 +135,8 @@ export default function Add() {
         {kind === 'income' && incomePick === EXTRA && !editing && <Text style={T.muted}>Next you'll choose where it goes: goals, debts, investments or spending money.</Text>}
         {kind === 'transfer' && (
           <>
-            <Choice label="From" value={accountId} options={f.accounts.map((a) => ({ label: a.name, value: a.id }))} onChange={setAccountId} />
-            <Choice label="To" value={toAccountId} options={f.accounts.filter((a) => a.id !== accountId).map((a) => ({ label: a.name, value: a.id }))} onChange={setToAccountId} />
+            <Choice label="From" value={accountId} options={toOptions(f.accounts)} onChange={setAccountId} />
+            <Choice label="To" value={toAccountId} options={toOptions(f.accounts.filter((a) => a.id !== accountId))} onChange={setToAccountId} />
             {toAccountId === accountId && <Text style={T.error}>Pick two different accounts.</Text>}
             {!!toAccountId && toAccountId !== accountId && <Text style={T.muted}>{accName(accountId)} → {accName(toAccountId)}</Text>}
           </>
@@ -150,9 +157,9 @@ export default function Add() {
       <Numpad value={amount} onChange={setAmount} />
       <GradientButton label={editing ? 'Save changes' : kind === 'income' && incomePick === EXTRA ? 'Next' : 'Save'} onPress={save} disabled={!canSave} />
       {editing && (
-        <Pressable onPress={async () => { await f.actions.deleteTx(editing.id); router.back(); }} style={{ alignItems: 'center', paddingTop: 10 }}>
+        <OncePressable onPress={async () => { await f.actions.deleteTx(editing.id); router.back(); }} style={{ alignItems: 'center', paddingTop: 10 }}>
           <Text style={T.muted}>Delete</Text>
-        </Pressable>
+        </OncePressable>
       )}
     </View>
   );

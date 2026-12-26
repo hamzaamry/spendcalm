@@ -81,3 +81,9 @@ export function leftover(a: { daily: Millimes; dailySpent: Millimes; baskets: Ba
   const baskets = a.baskets.map((b) => ({ basketId: b.id, amount: Math.max(0, b.budget - (a.byBasket[b.id] ?? 0)) }));
   return { daily, baskets, total: daily + baskets.reduce((s, b) => s + b.amount, 0) };
 }
+
+/** Leftover is planned money (the salary may not have arrived): a goal only gets what the account really holds, the rest stays spendable. */
+export function leftoverToGoal(leftover: Millimes, accountBalance: Millimes) {
+  const toGoal = Math.max(0, Math.min(leftover, accountBalance));
+  return { toGoal, keep: leftover - toGoal };
+}

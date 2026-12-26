@@ -56,7 +56,14 @@ function Ready({ children }: { children: React.ReactNode }) {
       </View>
     );
   return ready ? (
-    <LockGate enabled={data?.settings.app_lock === "1"}>{children}</LockGate>
+    <LockGate enabled={data?.settings.app_lock === "1"}>
+      {children}
+      {error && (
+        <Text style={{ position: "absolute", left: 14, right: 14, top: 40, backgroundColor: "#2A2250", borderRadius: 12, padding: 10, color: theme.colors.warning }}>
+          Couldn't refresh, these numbers may be out of date. {error}
+        </Text>
+      )}
+    </LockGate>
   ) : (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }} />
   );

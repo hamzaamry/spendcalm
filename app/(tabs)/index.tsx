@@ -7,27 +7,44 @@ import { useFinance } from '../../src/state/FinanceProvider';
 import { CatIcon } from '../../src/ui/CatIcon';
 import { T } from '../../src/ui/Form';
 import { GlassCard } from '../../src/ui/GlassCard';
+import { OncePressable } from '../../src/ui/Once';
 import { Pill } from '../../src/ui/Pill';
 import { ProgressBar } from '../../src/ui/ProgressBar';
 import { Screen } from '../../src/ui/Screen';
 import { theme } from '../../src/ui/theme';
 import { TxRow } from '../../src/ui/TxRow';
+import { fmtDate } from '../../src/ui/date';
+import { Tag } from '../../src/ui/Tag';
 
 const STATUS = { on_track: ['On track', theme.colors.positive], tight: ['Tight', theme.colors.warning], over: ['Used up', theme.colors.warning] } as const;
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
-const shortDate = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' });
+const shortDate = (d: string) => fmtDate(d, { weekday: 'short', day: 'numeric' });
 
-function Tag({ label, color }: { label: string; color: string }) {
-  return <Text style={{ color, backgroundColor: color + '26', fontFamily: theme.font.bold, fontSize: 11, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, overflow: 'hidden' }}>{label}</Text>;
-}
-const IconBtn = ({ onPress, children, bg }: { onPress: () => void; children: React.ReactNode; bg: string }) => (
-  <Pressable onPress={onPress} hitSlop={6} style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', marginLeft: 6 }}>{children}</Pressable>
+const IconBtn = ({ onPress, children, bg }: { onPress: () => unknown; children: React.ReactNode; bg: string }) => (
+  <OncePressable onPress={onPress} hitSlop={6} style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', marginLeft: 6 }}>{children}</OncePressable>
 );
+
+const Tick = ({ onPress }: { onPress: () => unknown }) => <IconBtn onPress={onPress} bg="rgba(110,231,183,0.18)"><Check color={theme.colors.positive} size={16} /></IconBtn>;
+
+/** One "Needs attention" line: tappable with a chevron when `onPress` is given, otherwise `children` are its buttons. */
+function AttentionRow({ icon, tint, title, sub, onPress, children }: { icon?: string; tint?: string; title: string; sub: string; onPress?: () => void; children?: React.ReactNode }) {
+  const Row = onPress ? Pressable : View; // a disabled Pressable would hide the buttons from screen readers
+  return (
+    <Row onPress={onPress} style={[T.row, { paddingVertical: 7 }]}>
+      <CatIcon name={icon} tint={tint} />
+      <View style={{ flex: 1, marginLeft: 10 }}>
+        <Text style={T.body}>{title}</Text>
+        <Text style={T.muted} numberOfLines={1}>{sub}</Text>
+      </View>
+      {onPress ? <ChevronRight color={theme.colors.muted} size={18} /> : children}
+    </Row>
+  );
+}
 
 export default function Home() {
   const f = useFinance();
   const [accountFilter, setAccountFilter] = useState<string | null>(null);
-  const everyday = f.accounts.filter((a) => a.type === 'everyday');
+  const { everyday } = f;
   const total = everyday.filter((a) => !accountFilter || a.id === accountFilter).reduce((s, a) => s + a.balance, 0);
   const [statusLabel, statusColor] = STATUS[f.safe.status];
   const autopayIds = new Set(f.data.bills.filter((b) => b.autopay).map((b) => b.id));
@@ -98,83 +115,34 @@ export default function Home() {
             <Text style={[T.body, { fontFamily: theme.font.bold }]}>Needs attention</Text>
             <Text style={T.muted}>{attentionCount}</Text>
           </View>
-          {f.reviewDue && (
-            <Pressable style={[T.row, { paddingVertical: 7 }]} onPress={() => router.push('/review')}>
-              <CatIcon name="calendar-check" tint={theme.colors.orange} />
-              <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text style={T.body}>Month review ready</Text>
-                <Text style={T.muted}>Close last month and plan this one · 2 min</Text>
-              </View>
-              <ChevronRight color={theme.colors.muted} size={18} />
-            </Pressable>
-          )}
-          {incomes.map((i) => {
-            const src = f.data.incomes.find((s) => s.id === i.sourceId);
-            return (
-              <Pressable key={i.sourceId + i.date} style={[T.row, { paddingVertical: 7 }]}
-                onPress={() => router.push({ pathname: '/add', params: { type: 'income', sourceId: i.sourceId, amount: String(i.amount), date: i.date } })}>
-                <CatIcon name="wallet" tint={theme.colors.positive} />
-                <View style={{ flex: 1, marginLeft: 10 }}>
-                  <Text style={T.body}>{src?.name} arrived? {formatTND(i.amount)}</Text>
-                  <Text style={T.muted}>Expected {shortDate(i.date)} · tap to confirm</Text>
-                </View>
-                <ChevronRight color={theme.colors.muted} size={18} />
-              </Pressable>
-            );
-          })}
+          {f.reviewDue && <AttentionRow icon="calendar-check" tint={theme.colors.orange} title="Month review ready" sub="Close last month and plan this one · 2 min" onPress={() => router.push('/review')} />}
+          {incomes.map((i) => (
+            <AttentionRow key={i.sourceId + i.date} icon="wallet" tint={theme.colors.positive} title={`${f.data.incomes.find((s) => s.id === i.sourceId)?.name} arrived? ${formatTND(i.amount)}`} sub={`Expected ${shortDate(i.date)} · tap to confirm`}
+              onPress={() => router.push({ pathname: '/add', params: { type: 'income', sourceId: i.sourceId, amount: String(i.amount), date: i.date } })} />
+          ))}
           {savingsDueTotal > 0 && f.savingsAccount && everyday[0] && (
-            <View style={[T.row, { paddingVertical: 7 }]}>
-              <CatIcon name="piggy-bank" tint={theme.colors.positive} />
-              <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text style={T.body}>Move {formatTND(savingsDueTotal)} to savings</Text>
-                <Text style={T.muted} numberOfLines={1}>From {everyday[0].name} · {savingsNames}</Text>
-              </View>
-              <IconBtn onPress={() => f.actions.confirmSavings({ fromAccountId: everyday[0].id, savingsId: f.savingsAccount!.id, goals: savingsDue.goals, investments: savingsDue.investments })} bg="rgba(110,231,183,0.18)"><Check color={theme.colors.positive} size={16} /></IconBtn>
-            </View>
+            <AttentionRow icon="piggy-bank" tint={theme.colors.positive} title={`Move ${formatTND(savingsDueTotal)} to savings`} sub={`From ${everyday[0].name} · ${savingsNames}`}>
+              <Tick onPress={() => f.actions.confirmSavings({ fromAccountId: everyday[0].id, savingsId: f.savingsAccount!.id, goals: savingsDue.goals, investments: savingsDue.investments })} />
+            </AttentionRow>
           )}
           {debtsDue.map((d) => (
-            <View key={d.id} style={[T.row, { paddingVertical: 7 }]}>
-              <CatIcon name="hand-coins" />
-              <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text style={T.body}>{d.kind === 'self' ? `Pay back ${d.person}` : `Repay ${d.person}`} · {formatTND(d.due)}</Text>
-                <Text style={T.muted}>Due this month · tap ✓ when done</Text>
-              </View>
-              <IconBtn onPress={() => f.actions.repayDebt({ debt: d, amount: d.due, accountId: d.kind === 'owe' ? d.accountId : everyday[0].id, savingsId: f.savingsAccount?.id, date: f.today })} bg="rgba(110,231,183,0.18)"><Check color={theme.colors.positive} size={16} /></IconBtn>
-            </View>
+            <AttentionRow key={d.id} icon="hand-coins" title={`${d.kind === 'self' ? 'Pay back' : 'Repay'} ${d.person} · ${formatTND(d.due)}`} sub="Due this month · tap ✓ when done">
+              {everyday[0] && <Tick onPress={() => f.actions.repayDebt({ debt: d, amount: d.due, accountId: d.kind === 'owe' ? d.accountId : everyday[0].id, savingsId: f.savingsAccount?.id, date: f.today })} />}
+            </AttentionRow>
           ))}
           {pending.map((t) => {
             const cat = f.data.categories.find((c) => c.id === t.categoryId);
             return (
-              <View key={t.id} style={[T.row, { paddingVertical: 7 }]}>
-                <CatIcon name={cat?.icon} />
-                <View style={{ flex: 1, marginLeft: 10 }}>
-                  <Text style={T.body}>{t.note ?? cat?.name} · {formatTND(t.amount)}</Text>
-                  <Text style={T.muted}>Auto · {t.date === f.today ? 'today' : shortDate(t.date)}</Text>
-                </View>
-                <IconBtn onPress={() => f.actions.confirmTx(t.id)} bg="rgba(110,231,183,0.18)"><Check color={theme.colors.positive} size={16} /></IconBtn>
+              <AttentionRow key={t.id} icon={cat?.icon} title={`${t.note ?? cat?.name} · ${formatTND(t.amount)}`} sub={`Auto · ${t.date === f.today ? 'today' : shortDate(t.date)}`}>
+                <Tick onPress={() => f.actions.confirmTx(t.id)} />
                 <IconBtn onPress={() => f.actions.skipTx(t.id)} bg="rgba(255,255,255,0.08)"><X color={theme.colors.muted} size={16} /></IconBtn>
-              </View>
+              </AttentionRow>
             );
           })}
           {basketsNearLimit.map((b) => (
-            <Pressable key={b.id} onPress={() => router.push('/budget')} style={[T.row, { paddingVertical: 7 }]}>
-              <CatIcon name="shopping-cart" tint={theme.colors.warning} />
-              <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text style={T.body}>{b.name} basket</Text>
-                <Text style={T.muted}>{formatTND(f.spent.byBasket[b.id] ?? 0)} of {formatTND(b.budget)} used</Text>
-              </View>
-              <ChevronRight color={theme.colors.muted} size={18} />
-            </Pressable>
+            <AttentionRow key={b.id} icon="shopping-cart" tint={theme.colors.warning} title={`${b.name} basket`} sub={`${formatTND(f.spent.byBasket[b.id] ?? 0)} of ${formatTND(b.budget)} used`} onPress={() => router.push('/budget')} />
           ))}
-          {billsToday.map((t) => (
-            <View key={t.id} style={[T.row, { paddingVertical: 7 }]}>
-              <CatIcon name="receipt" />
-              <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text style={T.body}>{t.note} paid · {formatTND(t.amount)}</Text>
-                <Text style={T.muted}>Auto-pay, for your info</Text>
-              </View>
-            </View>
-          ))}
+          {billsToday.map((t) => <AttentionRow key={t.id} icon="receipt" title={`${t.note} paid · ${formatTND(t.amount)}`} sub="Auto-pay, for your info" />)}
         </GlassCard>
       )}
 

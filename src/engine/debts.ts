@@ -5,6 +5,7 @@ export type Debt = {
   amount: Millimes; accountId: string; lock: boolean;
   schedule: { kind: 'next' } | { kind: 'months'; n: number } | { kind: 'none' };
   startDate: ISODate;
+  txId?: string; // the entry that created it (money borrowed or lent)
 };
 
 export const debtRemaining = (d: Debt, paid: Millimes): Millimes => Math.max(0, d.amount - paid);
@@ -16,4 +17,18 @@ export function installmentDue(a: { debt: Debt; paidTotal: Millimes; paidThisPer
   const installment = d.schedule.kind === 'next' ? d.amount : Math.ceil(d.amount / Math.max(1, d.schedule.n));
   const remainingAtPeriodStart = debtRemaining(d, a.paidTotal - a.paidThisPeriod);
   return Math.max(0, Math.min(installment, remainingAtPeriodStart) - a.paidThisPeriod);
+}
+
+/** A debt's numbers for one period, from its payments. */
+export function debtState<P extends { debtId: string; date: ISODate; amount: Millimes }>(debt: Debt, allPayments: P[], period: Period) {
+  const payments = allPayments.filter((p) => p.debtId === debt.id);
+  const sum = (ps: P[]) => ps.reduce((s, p) => s + p.amount, 0);
+  const paidTotal = sum(payments);
+  const paidThisPeriod = sum(payments.filter((p) => p.date >= period.start && p.date <= period.end));
+  return {
+    payments, paidTotal, paidThisPeriod, remaining: debtRemaining(debt, paidTotal),
+    due: installmentDue({ debt, paidTotal, paidThisPeriod, period }),
+    // locked installments stay reserved for the whole period, paid or not
+    reserved: debt.lock ? installmentDue({ debt, paidTotal: paidTotal - paidThisPeriod, paidThisPeriod: 0, period }) : 0,
+  };
 }

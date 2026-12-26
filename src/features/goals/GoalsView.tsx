@@ -1,10 +1,9 @@
 import { router } from 'expo-router';
-import { Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { formatTND } from '../../engine/money';
 import { useFinance } from '../../state/FinanceProvider';
-import { Choice, T } from '../../ui/Form';
+import { Choice, T, toOptions } from '../../ui/Form';
 import { GlassCard } from '../../ui/GlassCard';
 import { ProgressBar } from '../../ui/ProgressBar';
 import { GOAL_COLORS, SplitBar, UNASSIGNED } from '../../ui/SplitBar';
@@ -12,6 +11,9 @@ import { theme } from '../../ui/theme';
 import { AmountSheet } from './AmountSheet';
 import { GoalSheet } from './GoalSheet';
 import { STATUS } from './status';
+import { fmtMonth } from '../../ui/date';
+import { Tag } from '../../ui/Tag';
+import { AddRow } from '../../ui/AddRow';
 
 /** Épargne split card + goal cards. `compact` (onboarding) hides navigation to goal detail. */
 export function GoalsView({ compact }: { compact?: boolean } = {}) {
@@ -22,7 +24,7 @@ export function GoalsView({ compact }: { compact?: boolean } = {}) {
   const [pick, setPick] = useState<string | null>(null);
   const [pick2, setPick2] = useState<string | null>(null);
   const colorOf = (id: string) => GOAL_COLORS[f.goals.findIndex((g) => g.id === id) % GOAL_COLORS.length];
-  const goalOpts = f.goals.map((g) => ({ label: g.name, value: g.id as string | null }));
+  const goalOpts = toOptions(f.goals);
   const from = f.goals.find((g) => g.id === pick);
 
   return (
@@ -56,20 +58,18 @@ export function GoalsView({ compact }: { compact?: boolean } = {}) {
                   <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colorOf(g.id), marginRight: 8 }} />
                   <Text style={[T.body, { fontFamily: theme.font.bold }]}>{g.name}</Text>
                 </View>
-                <Text style={{ color, backgroundColor: color + '26', fontFamily: theme.font.bold, fontSize: 11, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, overflow: 'hidden' }}>{label}</Text>
+                <Tag label={label} color={color} />
               </View>
               <Text style={[T.body, { marginTop: 6, fontVariant: ['tabular-nums'] }]}>{formatTND(g.saved, { decimals: false })} <Text style={T.muted}>/ {formatTND(g.target, { decimals: false })} TND</Text></Text>
               <ProgressBar value={g.target ? g.saved / g.target : 0} tone={g.status === 'at_risk' ? 'warning' : 'gradient'} />
               <Text style={T.muted}>
-                {g.status === 'done' ? 'Reached' : `${formatTND(g.monthly, { decimals: false })}/month${g.finish ? ` · done by ${new Date(g.finish + 'T12:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}` : ''}`}
+                {g.status === 'done' ? 'Reached' : `${formatTND(g.monthly, { decimals: false })}/month${g.finish ? ` · done by ${fmtMonth(g.finish)}` : ''}`}
               </Text>
             </GlassCard>
           </Pressable>
         );
       })}
-      <Pressable onPress={() => setNewGoal(true)} style={[T.row, { paddingVertical: 10 }]}>
-        <Plus color={theme.colors.muted} size={16} /><Text style={[T.muted, { marginLeft: 6, fontSize: 13 }]}>New goal</Text>
-      </Pressable>
+      <AddRow label="New goal" onPress={() => setNewGoal(true)} />
 
       <GoalSheet visible={newGoal} onClose={() => setNewGoal(false)} />
       <AmountSheet visible={assignOpen} onClose={() => setAssignOpen(false)} title="Assign money" hint="Give Not assigned money to a goal." max={Math.max(0, f.unassigned)}
