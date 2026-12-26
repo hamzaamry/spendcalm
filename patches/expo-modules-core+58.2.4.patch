@@ -1,0 +1,14 @@
+diff --git a/node_modules/expo-modules-core/android/cmake/worklets.cmake b/node_modules/expo-modules-core/android/cmake/worklets.cmake
+index 1031554..ccddc4b 100644
+--- a/node_modules/expo-modules-core/android/cmake/worklets.cmake
++++ b/node_modules/expo-modules-core/android/cmake/worklets.cmake
+@@ -16,6 +16,9 @@ use_expo_common(expo-modules-worklets)
+ 
+ use_expo_pch(expo-modules-worklets)
+ 
++# patch: worklets 0.15 headers require this define (same value worklets uses for itself)
++target_compile_definitions(expo-modules-worklets PRIVATE "WORKLETS_STABLE_API_TARGET=\"0.14.0\"")
++
+ target_include_directories(
+   expo-modules-worklets
+   PRIVATE
