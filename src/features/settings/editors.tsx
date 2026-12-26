@@ -1,3 +1,4 @@
+import { AboutPage } from './about';
 import { SystemEditor } from './system';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -254,5 +255,6 @@ export const SECTIONS = {
   rules: { title: 'Auto entries', C: RulesEditor },
   routine: { title: 'Month & routine', C: RoutineEditor },
   system: { title: 'Reminders, lock & backup', C: SystemEditor },
+  about: { title: 'About', C: AboutPage },
 } as const;
 export type SectionKey = keyof typeof SECTIONS;

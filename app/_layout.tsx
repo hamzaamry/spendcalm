@@ -11,6 +11,7 @@ import { SQLiteProvider } from "expo-sqlite";
 import { StatusBar } from "expo-status-bar";
 import { Text, View } from "react-native";
 import { migrate } from "../src/db/schema";
+import { Updates } from "../src/features/updates/Updates";
 import { FinanceProvider, useFinance } from "../src/state/FinanceProvider";
 import { LockGate } from "../src/system/lock";
 import { theme } from "../src/ui/theme";
@@ -58,6 +59,7 @@ function Ready({ children }: { children: React.ReactNode }) {
   return ready ? (
     <LockGate enabled={data?.settings.app_lock === "1"}>
       {children}
+      <Updates />
       {error && (
         <Text style={{ position: "absolute", left: 14, right: 14, top: 40, backgroundColor: "#2A2250", borderRadius: 12, padding: 10, color: theme.colors.warning }}>
           Couldn't refresh, these numbers may be out of date. {error}
