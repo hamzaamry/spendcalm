@@ -2,13 +2,13 @@ import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { leftover } from '../src/engine/insights';
-import { formatTND, parseAmount } from '../src/engine/money';
+import { leftover, leftoverToGoal } from '../src/engine/insights';
+import { formatTND, parseAmount, parseBalance, toInput } from '../src/engine/money';
 import { addDays } from '../src/engine/period';
 import { AmountSheet } from '../src/features/goals/AmountSheet';
 import { buildInsights, type View as PeriodView } from '../src/features/insights/build';
 import { useFinance } from '../src/state/FinanceProvider';
-import { Choice, Field, Header, T } from '../src/ui/Form';
+import { Choice, Field, Header, T, toOptions } from '../src/ui/Form';
 import { GlassCard } from '../src/ui/GlassCard';
 import { GradientButton } from '../src/ui/GradientButton';
 import { Screen } from '../src/ui/Screen';
@@ -20,7 +20,6 @@ const Line = ({ label, value, sub }: { label: string; value: string; sub?: strin
     <Text style={[T.body, { fontVariant: ['tabular-nums'] }]}>{value}{sub ? <Text style={T.muted}> {sub}</Text> : null}</Text>
   </View>
 );
-const toText = (m: number) => String(m / 1000);
 
 export default function Review() {
   const f = useFinance();
@@ -36,7 +35,7 @@ export default function Review() {
 
   useEffect(() => {
     f.actions.viewPeriod(addDays(f.period.start, -1)).then(setPrev);
-    setReal(Object.fromEntries(f.accounts.map((a) => [a.id, toText(a.balance)])));
+    setReal(Object.fromEntries(f.accounts.map((a) => [a.id, toInput(a.balance) || '0'])));
   }, []);
 
   if (!prev) return <Screen><Header title="Month review" back /><Text style={T.muted}>Loading…</Text></Screen>;
@@ -44,22 +43,23 @@ export default function Review() {
   const left = leftover({ daily: prev.plan.daily, dailySpent: prev.spent.daily, baskets: prev.baskets, byBasket: prev.spent.byBasket });
   const toBaskets = f.data.baskets.map((b) => ({ basketId: b.id, amount: parseAmount(basketText[b.id] ?? '') ?? 0 }));
   const basketSum = choice === 'baskets' ? toBaskets.reduce((s, b) => s + b.amount, 0) : 0;
-  const keep = choice === 'keep' ? left.total : choice === 'baskets' ? left.total - basketSum : 0;
-  const step1Ok = left.total === 0 || (choice === 'keep') || (choice === 'baskets' && keep >= 0) || (choice === 'goal' && !!goalId);
-
-  const reconcile = f.accounts.map((a) => ({ accountId: a.id, type: a.type, app: a.balance, real: parseAmount(real[a.id] ?? '') ?? a.balance }));
+  const reconcile = f.accounts.map((a) => ({ accountId: a.id, type: a.type, app: a.balance, real: parseBalance(real[a.id] ?? '') ?? a.balance }));
+  const unreadable = new Set(f.accounts.filter((a) => parseBalance(real[a.id] ?? '') === null).map((a) => a.id));
   const gapTotal = reconcile.reduce((s, r) => s + (r.real - r.app), 0);
   const x = buildInsights(f, prev, null);
-  const fromAccount = f.accounts.find((a) => a.type === 'everyday');
+  const fromAccount = f.everyday[0];
+  const split = leftoverToGoal(left.total, reconcile.find((r) => r.accountId === fromAccount?.id)?.real ?? 0);
+  const keep = choice === 'keep' ? left.total : choice === 'baskets' ? left.total - basketSum : choice === 'goal' ? split.keep : 0;
+  const step1Ok = left.total === 0 || choice === 'keep' || (choice === 'baskets' && keep >= 0) || (choice === 'goal' && !!goalId);
 
   const done = async () => {
     setSaving(true);
-    await f.actions.closeReview({
+    try { await f.actions.closeReview({
       prevStart: prev.period.start, prevEnd: prev.period.end, newStart: f.period.start,
       keep: Math.max(0, keep), toBaskets: choice === 'baskets' ? toBaskets : [],
-      toGoal: choice === 'goal' && goalId && fromAccount && f.savingsAccount ? { goalId, amount: left.total, fromAccountId: fromAccount.id, savingsId: f.savingsAccount.id } : undefined,
+      toGoal: choice === 'goal' && goalId && fromAccount && f.savingsAccount ? { goalId, amount: split.toGoal, fromAccountId: fromAccount.id, savingsId: f.savingsAccount.id } : undefined,
       reconcile, netWorth: f.netWorth + gapTotal,
-    });
+    }); } catch { return setSaving(false); }
     await f.actions.autoBackup(true).catch(() => {}); // a failed backup must not block closing the month
     router.replace('/');
   };
@@ -108,7 +108,8 @@ export default function Review() {
                   <Text style={[T.muted, keep < 0 && { color: theme.colors.warning }]}>{keep < 0 ? `That's ${formatTND(-keep)} more than you have.` : `${formatTND(keep)} stays as spending money.`}</Text>
                 </>
               )}
-              {choice === 'goal' && <Choice label="Which goal?" value={goalId} onChange={setGoalId} options={f.goals.map((g) => ({ label: g.name, value: g.id }))} />}
+              {choice === 'goal' && <Choice label="Which goal?" value={goalId} onChange={setGoalId} options={toOptions(f.goals)} />}
+              {choice === 'goal' && split.keep > 0 && fromAccount && <Text style={T.muted}>{fromAccount.name} holds {formatTND(split.toGoal)}, so that's what goes. {formatTND(split.keep)} stays as spending money.</Text>}
             </>
           ) : <Text style={T.muted}>Everything was used. Nothing to carry over.</Text>}
           <Text style={{ height: 12 }} />
@@ -125,7 +126,8 @@ export default function Review() {
             return (
               <View key={r.accountId}>
                 <Field label={a.name} value={real[r.accountId] ?? ''} onChangeText={(t) => setReal({ ...real, [r.accountId]: t })} keyboardType="decimal-pad" />
-                {gap !== 0 && (
+                {unreadable.has(r.accountId) && <Text style={T.error}>Type the balance like 250 or 12.500 (0 if it's empty).</Text>}
+                {gap !== 0 && !unreadable.has(r.accountId) && (
                   <Text style={T.muted}>{gap < 0 && a.type === 'everyday' ? `${formatTND(-gap)} untracked spending` : `${gap > 0 ? '+' : '−'}${formatTND(Math.abs(gap))} adjustment`}</Text>
                 )}
               </View>
@@ -143,8 +145,8 @@ export default function Review() {
             </GlassCard>
           )}
           <Text style={{ height: 12 }} />
-          <GradientButton label="Next" onPress={() => setStep(3)} />
-          <Text style={[T.muted, { textAlign: 'center', marginTop: 10 }]} onPress={() => { setReal(Object.fromEntries(f.accounts.map((a) => [a.id, toText(a.balance)]))); setStep(3); }}>Skip</Text>
+          <GradientButton label="Next" onPress={() => setStep(3)} disabled={unreadable.size > 0} />
+          <Text style={[T.muted, { textAlign: 'center', marginTop: 10 }]} onPress={() => { setReal(Object.fromEntries(f.accounts.map((a) => [a.id, toInput(a.balance) || '0']))); setStep(3); }}>Skip</Text>
         </>
       )}
 
@@ -157,6 +159,7 @@ export default function Review() {
             <Line label="Savings" value={formatTND(f.plan.savings)} />
             {f.plan.debts > 0 && <Line label="Debts" value={formatTND(f.plan.debts)} />}
             <Line label="Spending money" value={formatTND(f.plan.spending + Math.max(0, keep) + basketSum)} />
+            {choice === 'goal' && <Line label={`To ${f.goals.find((g) => g.id === goalId)?.name ?? 'goal'}`} value={formatTND(split.toGoal)} />}
             <Text style={[T.body, { color: theme.colors.orange, marginTop: 6 }]}>
               ~{formatTND(f.allowanceIf(f.plan.daily + Math.max(0, keep)), { decimals: false })} TND/day
             </Text>

@@ -26,7 +26,7 @@ export function claudeSummary(s: SummaryInput): string {
   const lines = [CLAUDE_PROMPT, '', `Period: ${s.period.start} to ${s.period.end}`, ''];
   lines.push('Income & plan', `Income ${f(s.income)} · bills ${f(s.plan.bills)} · savings ${f(s.plan.savings)} · debts ${f(s.plan.debts)} · spending money ${f(s.plan.spending)}`, '');
   const dailyPlan = s.plan.spending - s.spent.baskets.reduce((x, b) => x + b.budget, 0);
-  lines.push('Spending money (plan → spent)', `Daily ${f(dailyPlan)} → ${f(s.spent.daily)}`, ...s.spent.baskets.map((b) => `${b.name} ${f(b.budget)} → ${f(b.spent)}`), '');
+  lines.push('Spending money (plan → spent)', `Daily ${f(Math.max(0, dailyPlan))} → ${f(s.spent.daily)}`, ...s.spent.baskets.map((b) => `${b.name} ${f(b.budget)} → ${f(b.spent)}`), '');
   if (s.categories.length) lines.push('Top categories', ...s.categories.slice(0, 8).map((c) => `${c.name} ${c.count}× · ${f(c.total)}`), '');
   lines.push('Average spending by weekday', ...s.weekdayAvg.map((v, i) => `${DAYS[i]} ${f(v)}`), '');
   if (s.batch) {

@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
 import { newId } from '../../db/repo';
 import { finishDate, suggestMonthly, type Goal, type PlanKind } from '../../engine/goals';
-import { formatTND, parseAmount } from '../../engine/money';
+import { formatTND, parseAmount, toInput } from '../../engine/money';
+import { isValidDate } from '../../engine/period';
 import { useFinance } from '../../state/FinanceProvider';
 import { Choice, Field, Sheet, T } from '../../ui/Form';
 import { GradientButton } from '../../ui/GradientButton';
 import { theme } from '../../ui/theme';
+import { fmtMonth } from '../../ui/date';
 
-const fmtDate = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
-const txt = (m?: number) => (m ? String(m / 1000) : '');
 
 /** Create or edit a goal; shows the effect on today's daily allowance. */
 export function GoalSheet({ visible, onClose, goal }: { visible: boolean; onClose: () => void; goal?: Goal & { saved: number; monthlyNow: number } }) {
@@ -25,10 +25,10 @@ export function GoalSheet({ visible, onClose, goal }: { visible: boolean; onClos
 
   useEffect(() => {
     if (!visible) return;
-    setName(goal?.name ?? ''); setTarget(txt(goal?.target)); setAssign('');
+    setName(goal?.name ?? ''); setTarget(toInput(goal?.target)); setAssign('');
     setKind(goal?.planKind ?? 'months');
-    setValue(goal ? (goal.planKind === 'monthly' ? txt(Number(goal.planValue)) : goal.planValue) : '12');
-    setMonthly(txt(goal?.monthly)); setMonthlyEdited(!!goal); setError('');
+    setValue(goal ? (goal.planKind === 'monthly' ? toInput(Number(goal.planValue)) : goal.planValue) : '12');
+    setMonthly(toInput(goal?.monthly)); setMonthlyEdited(!!goal); setError('');
   }, [visible]);
 
   const saved = (goal?.saved ?? 0) + (parseAmount(assign) ?? 0);
@@ -45,7 +45,7 @@ export function GoalSheet({ visible, onClose, goal }: { visible: boolean; onClos
   const save = async () => {
     if (!name.trim()) return setError('Give it a name.');
     if (!targetM) return setError('Enter a target, e.g. 2500');
-    if (kind === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return setError('Use a date like 2027-06-25.');
+    if (kind === 'date' && !isValidDate(value)) return setError('Use a date like 2027-06-25.');
     const a = parseAmount(assign) ?? 0;
     if (a > Math.max(0, f.unassigned)) return setError(`Only ${formatTND(Math.max(0, f.unassigned))} is not assigned.`);
     await f.actions.saveGoal({
@@ -67,10 +67,10 @@ export function GoalSheet({ visible, onClose, goal }: { visible: boolean; onClos
       {kind === 'date' && <Field label="Done by (YYYY-MM-DD)" value={value} onChangeText={(t) => { setValue(t); setMonthlyEdited(false); }} placeholder="2027-06-25" autoCapitalize="none" />}
       {kind === 'monthly' && <Field label="Per month (TND)" value={value} onChangeText={(t) => { setValue(t); setMonthlyEdited(false); }} keyboardType="decimal-pad" />}
       {kind !== 'monthly' && (
-        <Field label="Monthly contribution (suggested, editable)" value={monthlyEdited ? monthly : txt(suggested)} keyboardType="decimal-pad"
+        <Field label="Monthly contribution (suggested, editable)" value={monthlyEdited ? monthly : toInput(suggested)} keyboardType="decimal-pad"
           onChangeText={(t) => { setMonthly(t); setMonthlyEdited(true); }} />
       )}
-      <Text style={[T.muted, { marginTop: 8 }]}>{finish ? `Done by ${fmtDate(finish)}` : 'Set a monthly amount to see a finish date.'}</Text>
+      <Text style={[T.muted, { marginTop: 8 }]}>{finish ? `Done by ${fmtMonth(finish)}` : 'Set a monthly amount to see a finish date.'}</Text>
       {targetM > 0 && delta !== 0 && (
         <Text style={[T.body, { marginTop: 6, color: theme.colors.orange }]}>Daily ~{formatTND(f.safe.allowance, { decimals: false })} → ~{formatTND(after, { decimals: false })} TND/day</Text>
       )}

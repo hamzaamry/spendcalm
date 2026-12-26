@@ -20,7 +20,9 @@ export function LockGate({ enabled, children }: { enabled: boolean; children: Re
     if (!enabled) { setLocked(false); return; }
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'background') leftAt.current = Date.now();
-      if (st === 'active' && leftAt.current && Date.now() - leftAt.current > 60_000) setLocked(true);
+      if (st !== 'active') return;
+      if (leftAt.current && Date.now() - leftAt.current > 60_000) setLocked(true);
+      leftAt.current = null;
     });
     return () => sub.remove();
   }, [enabled]);

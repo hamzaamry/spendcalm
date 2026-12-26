@@ -1,6 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { serial } from '../db/lock';
 import * as repo from '../db/repo';
 import { buildBackup, parseBackup } from '../engine/backup';
 import { daysBetween, todayISO } from '../engine/period';
@@ -12,7 +13,7 @@ export async function exportBackup(db: SQLiteDatabase) {
   const f = new File(Paths.cache, fileName());
   if (f.exists) f.delete();
   f.create();
-  await f.write(buildBackup(await repo.dumpAll(db)));
+  await f.write(buildBackup(await serial(() => repo.dumpAll(db))));
   await Sharing.shareAsync(f.uri, { mimeType: 'application/json', dialogTitle: 'Save your spendcalm backup' });
 }
 
@@ -26,7 +27,7 @@ export async function pickBackup() {
 /** Ask once for a folder (e.g. a Drive-synced one); weekly backups go there. */
 export async function pickBackupFolder(db: SQLiteDatabase) {
   const dir = await Directory.pickDirectoryAsync();
-  await repo.setSetting(db, 'backup_dir', dir.uri);
+  await serial(() => repo.setSetting(db, 'backup_dir', dir.uri));
   return dir.uri;
 }
 
@@ -34,7 +35,10 @@ export async function pickBackupFolder(db: SQLiteDatabase) {
 // one backup at a time: a refresh (e.g. returning from the folder picker) can fire while a forced one runs
 let running: Promise<boolean> | null = null;
 export function autoBackup(db: SQLiteDatabase, force = false) {
-  running = (running ?? Promise.resolve(false)).catch(() => false).then(() => autoBackupNow(db, force));
+  running = (running ?? Promise.resolve(false)).catch(() => false).then(() => autoBackupNow(db, force)).catch(async (e) => {
+    await serial(() => repo.setSetting(db, 'backup_error', String((e as Error)?.message ?? e))); // shown in Settings
+    throw e;
+  });
   return running;
 }
 async function autoBackupNow(db: SQLiteDatabase, force: boolean) {
@@ -45,7 +49,8 @@ async function autoBackupNow(db: SQLiteDatabase, force: boolean) {
   // same day → overwrite today's file instead of piling up "(1)" copies
   const existing = dir.list().find((x) => x instanceof File && x.name === fileName()) as File | undefined;
   const f = existing ?? dir.createFile(fileName(), 'application/json');
-  await f.write(buildBackup(await repo.dumpAll(db)));
-  await repo.setSetting(db, 'last_backup', todayISO());
+  await f.write(buildBackup(await serial(() => repo.dumpAll(db))));
+  await serial(() => repo.setSetting(db, 'last_backup', todayISO()));
+  await serial(() => repo.setSetting(db, 'backup_error', ''));
   return true;
 }

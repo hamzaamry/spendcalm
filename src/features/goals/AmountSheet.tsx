@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Text } from 'react-native';
-import { formatTND, parseAmount } from '../../engine/money';
+import { formatTND, parseAmount, toInput } from '../../engine/money';
 import { Field, Sheet, T } from '../../ui/Form';
 import { GradientButton } from '../../ui/GradientButton';
 
@@ -11,7 +11,7 @@ export function AmountSheet(p: {
 }) {
   const [text, setText] = useState('');
   const [error, setError] = useState('');
-  useEffect(() => { if (p.visible) { setText(p.initial ? String(p.initial / 1000) : ''); setError(''); } }, [p.visible]);
+  useEffect(() => { if (p.visible) { setText(toInput(p.initial)); setError(''); } }, [p.visible]);
   const submit = async () => {
     const m = parseAmount(text);
     if (m === null) return setError('Enter an amount, e.g. 12.500');

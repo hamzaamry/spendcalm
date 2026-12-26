@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import type { Deleted } from '../../src/db/money';
 import { listTx } from '../../src/db/repo';
 import { formatTND } from '../../src/engine/money';
 import { addDays, periodFor } from '../../src/engine/period';
@@ -9,13 +10,15 @@ import type { Tx } from '../../src/engine/plan';
 import { useFinance } from '../../src/state/FinanceProvider';
 import { Field, Header, T } from '../../src/ui/Form';
 import { GlassCard } from '../../src/ui/GlassCard';
+import { OncePressable } from '../../src/ui/Once';
 import { Pill } from '../../src/ui/Pill';
 import { Screen } from '../../src/ui/Screen';
 import { theme } from '../../src/ui/theme';
 import { TxRow } from '../../src/ui/TxRow';
+import { fmtDate } from '../../src/ui/date';
 
 const dayLabel = (d: string, today: string) =>
-  d === today ? 'Today' : d === addDays(today, -1) ? 'Yesterday' : new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
+  d === today ? 'Today' : d === addDays(today, -1) ? 'Yesterday' : fmtDate(d, { weekday: 'long', day: 'numeric', month: 'short' });
 
 export default function Activity() {
   const f = useFinance();
@@ -24,7 +27,7 @@ export default function Activity() {
   const [filter, setFilter] = useState<string>('all'); // 'all' | 'auto' | 'income' | accountId
   const [older, setOlder] = useState<Tx[]>([]);
   const [olderFrom, setOlderFrom] = useState<string | null>(null);
-  const [undo, setUndo] = useState<Tx | null>(null);
+  const [undo, setUndo] = useState<{ tx: Tx; gone: Deleted } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -36,16 +39,16 @@ export default function Activity() {
   };
 
   const remove = async (t: Tx) => {
-    await f.actions.deleteTx(t.id);
+    const gone = await f.actions.deleteTx(t.id);
     setOlder((o) => o.filter((x) => x.id !== t.id));
-    setUndo(t);
+    setUndo({ tx: t, gone });
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setUndo(null), 5000);
   };
   const restore = async () => {
     if (!undo) return;
-    await f.actions.updateTx(undo);
-    if (undo.date < f.period.start) setOlder((o) => [...o, undo]);
+    await f.actions.undoDelete(undo.gone);
+    if (undo.tx.date < f.period.start) setOlder((o) => [...o, undo.tx]);
     setUndo(null);
   };
 
@@ -93,14 +96,14 @@ export default function Activity() {
             </GlassCard>
           </View>
         ))}
-        <Pressable onPress={loadPrevious} style={{ alignItems: 'center', padding: 16 }}>
+        <OncePressable onPress={loadPrevious} style={{ alignItems: 'center', padding: 16 }}>
           <Text style={T.muted}>Load previous month</Text>
-        </Pressable>
+        </OncePressable>
         <Text style={[T.muted, { textAlign: 'center', marginBottom: 20, fontSize: 11 }]}>Tap to edit · long-press to delete</Text>
       </Screen>
       {undo && (
         <View style={{ position: 'absolute', left: 14, right: 14, bottom: 14, backgroundColor: '#2A2250', borderRadius: 16, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={T.body}>Deleted {formatTND(undo.amount)}</Text>
+          <Text style={T.body}>Deleted {formatTND(undo.tx.amount)}</Text>
           <Pressable onPress={restore} hitSlop={10}><Text style={[T.body, { color: theme.colors.orange, fontFamily: theme.font.bold }]}>Undo</Text></Pressable>
         </View>
       )}
