@@ -1,28 +1,29 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import type { Debt } from '../../src/engine/debts';
 import { formatTND } from '../../src/engine/money';
 import { AmountSheet } from '../../src/features/goals/AmountSheet';
 import { GoalSheet } from '../../src/features/goals/GoalSheet';
 import { STATUS } from '../../src/features/goals/status';
 import { useFinance } from '../../src/state/FinanceProvider';
-import { Choice, Header, T } from '../../src/ui/Form';
+import { Choice, Header, T, toOptions } from '../../src/ui/Form';
 import { GlassCard } from '../../src/ui/GlassCard';
 import { ProgressBar } from '../../src/ui/ProgressBar';
 import { Screen } from '../../src/ui/Screen';
 import { theme } from '../../src/ui/theme';
+import { fmtMonth } from '../../src/ui/date';
+import { Tag } from '../../src/ui/Tag';
+import { SCHEDULES, toSchedule } from '../../src/features/goals/schedule';
 
 type Sheet = 'add' | 'withdraw' | 'move' | 'borrow' | 'edit' | null;
 const KIND_LABEL = { assign: 'Assigned', contribution: 'Monthly contribution', withdraw: 'Withdrawn', move: 'Moved', borrow: 'Borrowed', repay: 'Paid back', interest: 'Interest' } as const;
-const SCHEDULES: { label: string; value: string }[] = [{ label: 'Next month', value: 'next' }, { label: 'Over 3 months', value: '3' }, { label: 'Over 6 months', value: '6' }];
 
 export default function GoalDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const f = useFinance();
   const g = f.goals.find((x) => x.id === id);
   const [sheet, setSheet] = useState<Sheet>(null);
-  const everyday = f.accounts.filter((a) => a.type === 'everyday');
+  const { everyday } = f;
   const [source, setSource] = useState<string>('unassigned');
   const [account, setAccount] = useState(everyday[0]?.id ?? '');
   const [other, setOther] = useState<string | null>(null);
@@ -31,7 +32,7 @@ export default function GoalDetail() {
   const savingsId = f.savingsAccount.id;
   const [label, color] = STATUS[g.status];
   const others = f.goals.filter((x) => x.id !== g.id);
-  const accOpts = everyday.map((a) => ({ label: a.name, value: a.id }));
+  const accOpts = toOptions(everyday);
   const action = (t: string, s: Sheet, onPress?: () => void) => (
     <Pressable onPress={onPress ?? (() => setSheet(s))} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.08)', marginRight: 8, marginBottom: 8 }}>
       <Text style={T.body}>{t}</Text>
@@ -45,13 +46,13 @@ export default function GoalDetail() {
       <GlassCard style={{ padding: 18 }}>
         <View style={[T.row, { justifyContent: 'space-between' }]}>
           <Text style={T.muted}>Saved</Text>
-          <Text style={{ color, backgroundColor: color + '26', fontFamily: theme.font.bold, fontSize: 11, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99, overflow: 'hidden' }}>{label}</Text>
+          <Tag label={label} color={color} />
         </View>
         <Text style={[T.h1, { fontSize: 30, fontVariant: ['tabular-nums'] }]}>{formatTND(g.saved)} <Text style={[T.muted, { fontSize: 14 }]}>/ {formatTND(g.target, { decimals: false })}</Text></Text>
         <ProgressBar value={g.target ? g.saved / g.target : 0} tone={g.status === 'at_risk' ? 'warning' : 'gradient'} />
         <Text style={T.muted}>
           {g.planKind === 'months' ? `Over ${g.planValue} months` : g.planKind === 'date' ? `By ${g.planValue}` : 'Fixed per month'} · {formatTND(g.monthly)}/month
-          {g.finish && g.status !== 'done' ? ` · done by ${new Date(g.finish + 'T12:00:00').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}` : ''}
+          {g.finish && g.status !== 'done' ? ` · done by ${fmtMonth(g.finish)}` : ''}
         </Text>
         {selfDebt && <Text style={[T.muted, { color: theme.colors.warning, marginTop: 6 }]}>{formatTND(selfDebt.remaining)} borrowed, being paid back.</Text>}
       </GlassCard>
@@ -92,11 +93,11 @@ export default function GoalDetail() {
       </AmountSheet>
       <AmountSheet visible={sheet === 'move'} onClose={() => setSheet(null)} title="Move to another goal" hint="Just relabels money." max={g.saved}
         onSubmit={(amount) => f.actions.relabel({ from: g.id, to: other!, amount })}>
-        <Choice label="To goal" value={other} onChange={setOther} options={others.map((o) => ({ label: o.name, value: o.id as string | null }))} />
+        <Choice label="To goal" value={other} onChange={setOther} options={toOptions(others)} />
       </AmountSheet>
       <AmountSheet visible={sheet === 'borrow'} onClose={() => setSheet(null)} title={`Borrow from ${g.name}`} submitLabel="Borrow" max={g.saved}
         hint="The goal shows less until you pay it back. The money is added to this month's spending money."
-        onSubmit={(amount) => f.actions.borrowFromGoal({ goal: g, amount, savingsId, accountId: account, schedule: (schedule === 'next' ? { kind: 'next' } : { kind: 'months', n: Number(schedule) }) as Debt['schedule'] })}>
+        onSubmit={(amount) => f.actions.borrowFromGoal({ goal: g, amount, savingsId, accountId: account, schedule: toSchedule(schedule) })}>
         <Choice label="Into" value={account} onChange={setAccount} options={accOpts} />
         <Choice label="Pay back" value={schedule} onChange={setSchedule} options={SCHEDULES} />
       </AmountSheet>

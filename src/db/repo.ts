@@ -6,9 +6,9 @@ import type { Challenge } from '../engine/insights';
 import type { Basket, Category, Tx } from '../engine/plan';
 import type { ISODate, Millimes } from '../engine/types';
 
-export type GoalMove = { id: string; goalId: string; date: ISODate; amount: Millimes; kind: 'assign' | 'contribution' | 'withdraw' | 'move' | 'borrow' | 'repay' | 'interest'; debtId?: string };
+export type GoalMove = { id: string; goalId: string; date: ISODate; amount: Millimes; kind: 'assign' | 'contribution' | 'withdraw' | 'move' | 'borrow' | 'repay' | 'interest'; debtId?: string; txId?: string };
 export type Investment = { id: string; name: string; type: string; monthly: Millimes };
-export type InvEntry = { id: string; investmentId: string; date: ISODate; kind: 'contribution' | 'withdrawal' | 'value'; amount: Millimes };
+export type InvEntry = { id: string; investmentId: string; date: ISODate; kind: 'contribution' | 'withdrawal' | 'value'; amount: Millimes; txId?: string };
 export type DebtPayment = { id: string; debtId: string; date: ISODate; amount: Millimes; txId?: string };
 export type Account = { id: string; name: string; type: 'everyday' | 'savings'; openingBalance: Millimes; sort: number };
 
@@ -56,7 +56,9 @@ const list = async <T,>(db: SQLiteDatabase, sql: string, ...p: any[]) => (await 
 export const listAccounts = (db: SQLiteDatabase) => list<Account>(db, 'SELECT * FROM accounts WHERE archived = 0 ORDER BY sort, name');
 export const listIncomes = (db: SQLiteDatabase) => list<IncomeSource>(db, 'SELECT * FROM income_sources WHERE archived = 0 ORDER BY day');
 export const listBaskets = (db: SQLiteDatabase) => list<Basket>(db, 'SELECT * FROM baskets WHERE archived = 0 ORDER BY sort, name');
-export const listCategories = (db: SQLiteDatabase) => list<Category>(db, 'SELECT * FROM categories WHERE archived = 0 ORDER BY sort, name');
+/** Archived ones included: their past spending still counts. Pickers filter on `archived`. */
+export const listCategories = async (db: SQLiteDatabase) =>
+  (await db.getAllAsync<Row>('SELECT * FROM categories ORDER BY sort, name')).map((r) => ({ ...fromRow<Category>(r), archived: !!r.archived }));
 export const listBills = (db: SQLiteDatabase) => list<Bill>(db, 'SELECT * FROM bills WHERE archived = 0 ORDER BY due_day');
 export const listRules = (db: SQLiteDatabase) => list<Rule>(db, 'SELECT * FROM rules ORDER BY name');
 export const listGoals = (db: SQLiteDatabase) => list<Goal>(db, 'SELECT * FROM goals WHERE archived = 0 ORDER BY sort, name');
@@ -67,6 +69,8 @@ export const listDebts = (db: SQLiteDatabase) => list<Debt>(db, 'SELECT * FROM d
 export const listDebtPayments = (db: SQLiteDatabase) => list<DebtPayment>(db, 'SELECT * FROM debt_payments ORDER BY date, created_at');
 export const listTx = (db: SQLiteDatabase, r: { from: ISODate; to: ISODate }) =>
   list<Tx>(db, 'SELECT * FROM transactions WHERE date >= ? AND date <= ? ORDER BY date DESC, created_at DESC', r.from, r.to);
+/** Every unconfirmed auto entry, including ones backfilled into an earlier period. */
+export const listPending = (db: SQLiteDatabase) => list<Tx>(db, "SELECT * FROM transactions WHERE status = 'pending' ORDER BY date DESC, created_at DESC");
 /** Per-account net movement over all time, for live balances. */
 export async function accountMovements(db: SQLiteDatabase): Promise<Record<string, Millimes>> {
   const rows = await db.getAllAsync<{ id: string; net: number }>(`
@@ -83,8 +87,11 @@ export const saveBasket = (db: SQLiteDatabase, b: Basket) => upsert(db, 'baskets
 export const saveCategory = (db: SQLiteDatabase, c: Category & { sort?: number }) => upsert(db, 'categories', toRow(c));
 export const saveBill = (db: SQLiteDatabase, { active, ...b }: Bill) => upsert(db, 'bills', { ...toRow(b), archived: Number(!active) });
 export const saveRule = (db: SQLiteDatabase, r: Rule) => upsert(db, 'rules', toRow(r));
-export const saveTx = (db: SQLiteDatabase, t: Tx) =>
-  upsert(db, 'transactions', { created_at: new Date().toISOString(), ...toRow(t) });
+export async function saveTx(db: SQLiteDatabase, t: Tx) {
+  // editing keeps the entry's place within its day
+  const old = await db.getFirstAsync<{ created_at: string }>('SELECT created_at FROM transactions WHERE id = ?', [t.id]);
+  await upsert(db, 'transactions', { created_at: old?.created_at ?? new Date().toISOString(), ...toRow(t) });
+}
 
 export const saveGoal = (db: SQLiteDatabase, g: Goal) => upsert(db, 'goals', toRow(g));
 export const saveInvestment = (db: SQLiteDatabase, i: Investment) => upsert(db, 'investments', toRow(i));
@@ -93,11 +100,37 @@ const stamped = (r: Row) => ({ created_at: new Date().toISOString(), ...toRow(r)
 export const addGoalMove = (db: SQLiteDatabase, m: Omit<GoalMove, 'id'>) => upsert(db, 'goal_moves', stamped({ ...m, id: newId() }));
 export const addInvEntry = (db: SQLiteDatabase, e: Omit<InvEntry, 'id'>) => upsert(db, 'inv_entries', stamped({ ...e, id: newId() }));
 export const addDebtPayment = (db: SQLiteDatabase, p: Omit<DebtPayment, 'id'>) => upsert(db, 'debt_payments', stamped({ ...p, id: newId() }));
+/** Put rows back exactly as they were read. Column names are checked because they go into the SQL. */
+export async function insertRows(db: SQLiteDatabase, tables: Record<string, Row[]>) {
+  for (const [name, rows] of Object.entries(tables)) {
+    const cols = new Set((await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${name})`)).map((c) => c.name));
+    for (const r of rows) {
+      if (!Object.keys(r).every((k) => cols.has(k))) throw new Error('This backup looks damaged.');
+      await upsert(db, name, r);
+    }
+  }
+}
+/** Refuse to archive something that rules, bills, incomes or debts would keep posting to. */
+async function assertUnused(db: SQLiteDatabase, table: string, id: string) {
+  if (table !== 'accounts' && table !== 'categories') return;
+  const used = await db.getAllAsync<{ name: string }>(table === 'categories'
+    ? 'SELECT name FROM rules WHERE category_id = ?'
+    : `SELECT name FROM rules WHERE account_id = ?1
+       UNION ALL SELECT name FROM bills WHERE account_id = ?1 AND archived = 0
+       UNION ALL SELECT name FROM income_sources WHERE account_id = ?1 AND archived = 0
+       UNION ALL SELECT person FROM debts d WHERE account_id = ?1 AND archived = 0 AND amount > (SELECT COALESCE(SUM(amount), 0) FROM debt_payments WHERE debt_id = d.id)`, [id]);
+  if (used.length) throw new Error(`Still used by ${used.map((u) => u.name).join(', ')}. Change or remove those first.`);
+  if (table === 'accounts') {
+    const a = await db.getFirstAsync<{ opening_balance: number }>('SELECT opening_balance FROM accounts WHERE id = ?', [id]);
+    if ((a?.opening_balance ?? 0) + ((await accountMovements(db))[id] ?? 0) !== 0) throw new Error('This account still holds money. Set its balance to 0 first.');
+  }
+}
 /** Insert a new transaction and return its id. */
 export async function insertTx(db: SQLiteDatabase, t: Omit<Tx, 'id'>) { const id = newId(); await saveTx(db, { ...t, id }); return id; }
 
 const ARCHIVABLE = { accounts: 1, income_sources: 1, baskets: 1, categories: 1, bills: 1, goals: 1, investments: 1, debts: 1 } as const;
 export async function archive(db: SQLiteDatabase, table: keyof typeof ARCHIVABLE, id: string) {
+  await assertUnused(db, table, id);
   await db.runAsync(`UPDATE ${table} SET archived = 1 WHERE id = ?`, [id]);
   // categories in an archived basket fall back to Daily
   if (table === 'baskets') await db.runAsync('UPDATE categories SET basket_id = NULL WHERE basket_id = ?', [id]);
@@ -130,12 +163,9 @@ export async function dumpAll(db: SQLiteDatabase): Promise<Record<string, Row[]>
   for (const { name } of tables) out[name] = await db.getAllAsync<Row>(`SELECT * FROM ${name}`);
   return out;
 }
-/** Replace every table present in the dump. Caller wraps this in a transaction. */
+/** Replace everything with the dump; tables it doesn't have end up empty. Caller wraps this in a transaction. */
 export async function restoreAll(db: SQLiteDatabase, tables: Record<string, Row[]>) {
-  const known = new Set(Object.keys(await dumpAll(db)));
-  for (const [name, rows] of Object.entries(tables)) {
-    if (!known.has(name)) continue; // ignore tables this version doesn't have
-    await db.runAsync(`DELETE FROM ${name}`);
-    for (const r of rows) await upsert(db, name, r);
-  }
+  const known = Object.keys(await dumpAll(db));
+  for (const name of known) await db.runAsync(`DELETE FROM ${name}`);
+  await insertRows(db, Object.fromEntries(Object.entries(tables).filter(([name]) => known.includes(name))));
 }

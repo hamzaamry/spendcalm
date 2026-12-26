@@ -59,6 +59,7 @@ export function SystemEditor() {
         <Text style={T.muted}>
           {s.backup_dir ? `Weekly backup on${s.last_backup ? `, last one ${s.last_backup}` : ''}.` : 'Pick a folder (e.g. one synced with Google Drive) and the app saves a backup there every week and after each Month review.'}
         </Text>
+        {!!s.backup_error && <Text style={T.error}>Last backup failed: {s.backup_error}. Choose the folder again.</Text>}
         <View style={{ height: 10 }} />
         <GradientButton label={s.backup_dir ? 'Change backup folder' : 'Choose backup folder'} onPress={run(async () => { await pickBackupFolder(db); await f.actions.autoBackup(true); await f.actions.refresh(); }, 'Backup saved in that folder.')} />
         <View style={{ height: 10 }} />

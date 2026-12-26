@@ -3,8 +3,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { newId } from '../src/db/repo';
 import { formatTND } from '../src/engine/money';
-import { daysBetween, daysLeft, periodFor } from '../src/engine/period';
-import { billsDueBetween, buildPlan, safeToSpend } from '../src/engine/plan';
+import { derive } from '../src/engine/derive';
 import { AccountsEditor, BasketsEditor, BillsEditor, CategoriesEditor, IncomesEditor, RoutineEditor, RulesEditor } from '../src/features/settings/editors';
 import { GoalsView } from '../src/features/goals/GoalsView';
 import { useFinance } from '../src/state/FinanceProvider';
@@ -13,6 +12,7 @@ import { GlassCard } from '../src/ui/GlassCard';
 import { GradientButton } from '../src/ui/GradientButton';
 import { Screen } from '../src/ui/Screen';
 import { theme } from '../src/ui/theme';
+import { fmtDate } from '../src/ui/date';
 
 const SLIDES = [
   'One number: what you can spend today.',
@@ -25,7 +25,7 @@ export default function Onboarding() {
   const f = useFinance();
   const [step, setStep] = useState(0);
   const next = () => setStep((s) => s + 1);
-  const everyday = f.data.accounts.filter((a) => a.type === 'everyday');
+  const { everyday } = f;
   const firstAccount = everyday[0]?.id;
 
   const steps: { title: string; hint?: string; body: React.ReactNode }[] = [
@@ -45,7 +45,7 @@ export default function Onboarding() {
         </>
       ),
     },
-    { title: 'Your income', hint: 'e.g. Salary 2,500 on the 25th, meal card 300 on the 1st. You can change these any time.', body: <IncomesEditor /> },
+    { title: 'Your income', hint: 'e.g. Salary 2500 on the 25th, meal card 300 on the 1st. You can change these any time.', body: <IncomesEditor /> },
     { title: 'Bills & subscriptions', hint: 'Rent, internet, Netflix… Turn on Auto-pay for direct debits.', body: <BillsEditor /> },
     { title: 'Baskets', hint: 'Money set aside for groceries, clothes, goods… Everything else is Daily money.', body: <><BasketsEditor /><CategoriesEditor /></> },
     {
@@ -75,7 +75,7 @@ export default function Onboarding() {
   const isLast = step === steps.length - 1;
   const s = steps[step];
   const finish = async () => {
-    const income = everyday.reduce((sum, a) => sum + a.openingBalance, 0);
+    const income = everyday.reduce((sum, a) => sum + a.balance, 0);
     await f.actions.setSetting('first_period_start', f.today);
     await f.actions.setSetting('first_period_income', String(income));
     await f.actions.setSetting('onboarded', '1');
@@ -100,17 +100,15 @@ export default function Onboarding() {
 }
 
 function Preview() {
-  const { data, today } = useFinance();
-  const period = periodFor(today, Number(data.settings.salary_day) || 25);
-  const income = data.accounts.filter((a) => a.type === 'everyday').reduce((s, a) => s + a.openingBalance, 0);
-  const plan = buildPlan({ income, bills: billsDueBetween(data.bills, today, period.end), savings: 0, debts: 0, baskets: data.baskets });
-  const days = daysLeft(today, period);
-  const safe = safeToSpend({ dailyBudget: plan.daily, dailySpentBeforeToday: 0, dailySpentToday: 0, basketOverspend: 0, daysLeft: days, periodDays: daysBetween(today, period.end) + 1 });
+  const { data, everyday, today } = useFinance();
+  const income = everyday.reduce((s, a) => s + a.balance, 0);
+  // same numbers Home will show once setup is finished
+  const { plan, safe, period, daysLeft } = derive({ ...data, settings: { ...data.settings, first_period_start: today, first_period_income: String(income) } }, today);
   return (
     <GlassCard style={{ padding: 18 }}>
       <Text style={T.muted}>You can spend about</Text>
       <Text style={[T.h1, { fontSize: 34, marginVertical: 4, fontVariant: ['tabular-nums'] }]}>{formatTND(safe.allowance)} TND/day</Text>
-      <Text style={T.muted}>until {new Date(period.end + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ({days} days). Based on {formatTND(income)} TND in your everyday accounts, minus {formatTND(plan.bills)} of bills due and {formatTND(plan.spending - plan.daily)} in baskets.</Text>
+      <Text style={T.muted}>until {fmtDate(period.end)} ({daysLeft} days). Based on {formatTND(income)} TND in your everyday accounts, minus {formatTND(plan.bills)} of bills due, {formatTND(plan.savings)} for goals and {formatTND(plan.spending - plan.daily)} in baskets.</Text>
     </GlassCard>
   );
 }

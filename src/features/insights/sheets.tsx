@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
 import { newId } from '../../db/repo';
-import { parseAmount } from '../../engine/money';
+import { parseAmount, toInput } from '../../engine/money';
+import { isValidDate } from '../../engine/period';
 import { useFinance } from '../../state/FinanceProvider';
-import { Choice, Field, Sheet, T } from '../../ui/Form';
+import { Choice, Field, Sheet, T, toOptions } from '../../ui/Form';
 import { GradientButton } from '../../ui/GradientButton';
 
 /** A challenge typed back from Claude: text + optional rule (category + max amount or max count) for this month. */
@@ -15,7 +16,7 @@ export function ChallengeSheet({ visible, onClose }: { visible: boolean; onClose
   const [limit, setLimit] = useState('');
   const [error, setError] = useState('');
   useEffect(() => { if (visible) { setText(''); setCat(null); setLimit(''); setError(''); } }, [visible]);
-  const cats = f.data.categories.filter((c) => c.spending && c.id !== 'untracked');
+  const cats = f.spendCategories;
 
   const save = async () => {
     if (!text.trim()) return setError('Write the challenge, e.g. "Delivery at most 4 times".');
@@ -33,7 +34,7 @@ export function ChallengeSheet({ visible, onClose }: { visible: boolean; onClose
       <Text style={T.h2}>New challenge</Text>
       <Text style={T.muted}>Until {f.period.end}. Add a rule if you want the app to track it.</Text>
       <Field label="Challenge" value={text} onChangeText={setText} placeholder="e.g. Delivery at most 4 times" />
-      <Choice label="Category (optional)" value={cat} onChange={setCat} options={[{ label: 'None', value: null }, ...cats.map((c) => ({ label: c.name, value: c.id }))]} />
+      <Choice label="Category (optional)" value={cat} onChange={setCat} options={[{ label: 'None', value: null }, ...toOptions(cats)]} />
       {cat && (
         <>
           <Choice label="Limit by" value={kind} onChange={setKind} options={[{ label: 'Times', value: 'count' }, { label: 'Amount', value: 'amount' }]} />
@@ -56,14 +57,13 @@ export function BatchSheet({ visible, onClose }: { visible: boolean; onClose: ()
   useEffect(() => {
     if (visible) {
       setStart(f.data.settings.batch_start ?? f.today);
-      const b = Number(f.data.settings.batch_before_per_day);
-      setBefore(b ? String(b / 1000) : '');
+      setBefore(toInput(Number(f.data.settings.batch_before_per_day)));
       setError('');
     }
   }, [visible]);
 
   const save = async () => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return setError('Date as YYYY-MM-DD');
+    if (!isValidDate(start)) return setError('Date as YYYY-MM-DD');
     const m = parseAmount(before);
     if (m === null) return setError('Enter an amount, e.g. 30');
     await f.actions.setSetting('batch_start', start);

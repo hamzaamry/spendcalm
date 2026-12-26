@@ -1,22 +1,21 @@
 import { router } from 'expo-router';
-import { useSQLiteContext } from 'expo-sqlite';
-import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { listTx } from '../../src/db/repo';
 import { monthlyDates } from '../../src/engine/auto';
 import { formatTND } from '../../src/engine/money';
-import { addDays, periodFor } from '../../src/engine/period';
-import { spentByBucket, type Tx } from '../../src/engine/plan';
-import type { Period } from '../../src/engine/types';
+import { addDays } from '../../src/engine/period';
+import type { View as PeriodView } from '../../src/features/insights/build';
 import { useFinance } from '../../src/state/FinanceProvider';
 import { Header, T } from '../../src/ui/Form';
 import { GlassCard } from '../../src/ui/GlassCard';
+import { OncePressable } from '../../src/ui/Once';
 import { ProgressBar } from '../../src/ui/ProgressBar';
 import { Screen } from '../../src/ui/Screen';
 import { theme } from '../../src/ui/theme';
+import { fmtDate } from '../../src/ui/date';
+import { AddRow } from '../../src/ui/AddRow';
 
-const fmtDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 const SEGMENTS = [
   { key: 'bills', label: 'Bills', color: '#6C5CE7' },
   { key: 'savings', label: 'Savings', color: '#6EE7B7' },
@@ -26,23 +25,20 @@ const SEGMENTS = [
 
 export default function Budget() {
   const f = useFinance();
-  const db = useSQLiteContext();
-  const salaryDay = Number(f.data.settings.salary_day) || 25;
-  const [offset, setOffset] = useState(0); // 0 = current period, -1 = previous…
-  const [past, setPast] = useState<{ period: Period; txs: Tx[] } | null>(null);
+  const [viewDate, setViewDate] = useState<string | null>(null); // null = current period
+  const [past, setPast] = useState<PeriodView | null>(null);
 
   useEffect(() => {
-    if (offset === 0) return setPast(null);
-    let p: Period = f.period;
-    for (let i = 0; i > offset; i--) p = periodFor(addDays(p.start, -1), salaryDay);
-    listTx(db, { from: p.start, to: p.end }).then((txs) => setPast({ period: p, txs }));
-  }, [offset, f.period.start, salaryDay, f.data.txs]);
+    if (viewDate === null) { setPast(null); return; }
+    let live = true; // tapping through months fast: only the last one wins
+    f.actions.viewPeriod(viewDate).then((v) => live && setPast(v));
+    return () => { live = false; };
+  }, [viewDate, f.data]);
 
-  const isNow = offset === 0;
-  const period = isNow ? f.period : past?.period ?? f.period;
-  const txs = isNow ? f.data.txs : past?.txs ?? [];
-  const spent = isNow ? f.spent : spentByBucket(txs, f.data.categories, period);
-  const plan = f.plan;
+  const v: PeriodView = past ?? { ...f, txs: f.data.txs };
+  const isNow = v.period.start === f.period.start;
+  const { period, txs, spent, plan } = v;
+  const canGoBack = period.start > (f.data.settings.first_period_start ?? '');
   const paidBy = new Map(txs.filter((t) => t.billId).map((t) => [t.billId!, t]));
   const subs = f.data.bills.filter((b) => b.isSub);
   const subsTotal = subs.reduce((s, b) => s + b.amount, 0);
@@ -60,13 +56,13 @@ export default function Budget() {
     const paid = paidBy.has(b.id);
     return (
       <View key={b.id} style={[T.row, { paddingVertical: 7 }]}>
-        <Pressable onPress={() => toggleBill(b.id, due)} disabled={!isNow} hitSlop={8} accessibilityLabel={paid ? `Mark ${b.name} unpaid` : `Mark ${b.name} paid`}
+        <OncePressable onPress={() => toggleBill(b.id, due)} disabled={!isNow} hitSlop={8} accessibilityLabel={paid ? `Mark ${b.name} unpaid` : `Mark ${b.name} paid`}
           style={{ width: 24, height: 24, borderRadius: 8, borderWidth: 1.5, borderColor: paid ? theme.colors.positive : 'rgba(255,255,255,0.3)', backgroundColor: paid ? 'rgba(110,231,183,0.2)' : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
           {paid && <Check color={theme.colors.positive} size={14} />}
-        </Pressable>
+        </OncePressable>
         <View style={{ flex: 1, marginLeft: 10 }}>
           <Text style={[T.body, paid && { opacity: 0.6 }]}>{b.name}</Text>
-          <Text style={T.muted}>Due {fmtDay(due)}{b.autopay ? ' · Auto' : ''}</Text>
+          <Text style={T.muted}>Due {fmtDate(due)}{b.autopay ? ' · Auto' : ''}</Text>
         </View>
         <Text style={[T.body, { fontVariant: ['tabular-nums'] }]}>{formatTND(b.amount)}</Text>
       </View>
@@ -78,9 +74,9 @@ export default function Budget() {
     <Screen scroll>
       <Header title="Budget" />
       <View style={[T.row, { justifyContent: 'space-between', marginBottom: 10 }]}>
-        <Pressable onPress={() => setOffset(offset - 1)} hitSlop={10} accessibilityLabel="Previous month"><ChevronLeft color={theme.colors.text} size={22} /></Pressable>
-        <Text style={T.body}>{fmtDay(period.start)} – {fmtDay(period.end)}{isNow ? '' : ' · past'}</Text>
-        <Pressable onPress={() => setOffset(Math.min(0, offset + 1))} disabled={isNow} hitSlop={10} accessibilityLabel="Next month"><ChevronRight color={isNow ? 'transparent' : theme.colors.text} size={22} /></Pressable>
+        <Pressable onPress={() => setViewDate(addDays(period.start, -1))} disabled={!canGoBack} hitSlop={10} accessibilityLabel="Previous month"><ChevronLeft color={canGoBack ? theme.colors.text : 'transparent'} size={22} /></Pressable>
+        <Text style={T.body}>{fmtDate(period.start)} – {fmtDate(period.end)}{isNow ? '' : ' · past'}</Text>
+        <Pressable onPress={() => { const n = addDays(period.end, 1); setViewDate(n >= f.period.start ? null : n); }} disabled={isNow} hitSlop={10} accessibilityLabel="Next month"><ChevronRight color={isNow ? 'transparent' : theme.colors.text} size={22} /></Pressable>
       </View>
 
       <GlassCard>
@@ -97,7 +93,7 @@ export default function Budget() {
             </View>
           ))}
         </View>
-        {!isNow && <Text style={[T.muted, { marginTop: 6 }]}>Past months use today's settings for the plan.</Text>}
+        {!isNow && <Text style={[T.muted, { marginTop: 6 }]}>Past months use today's salary, bills and baskets.</Text>}
       </GlassCard>
 
       <Text style={T.h2}>Bills</Text>
@@ -158,7 +154,7 @@ export default function Budget() {
         <ProgressBar value={plan.daily ? spent.daily / plan.daily : 0} tone={plan.daily && spent.daily >= 0.8 * plan.daily ? 'warning' : 'gradient'} />
         <Text style={T.muted}>{isNow ? `~${formatTND(f.safe.allowance)}/day for ${f.daysLeft} days` : `${formatTND(dailyLeft)} left`}</Text>
       </GlassCard>
-      {f.baskets.map((b) => {
+      {v.baskets.map((b) => {
         const used = spent.byBasket[b.id] ?? 0;
         return (
           <GlassCard key={b.id}>
@@ -173,8 +169,8 @@ export default function Budget() {
       })}
 
       <View style={[T.row, { marginTop: 4, marginBottom: 24 }]}>
-        <Pressable onPress={() => router.push('/settings/bills')} style={[T.row, { marginRight: 20 }]}><Plus color={theme.colors.muted} size={16} /><Text style={[T.muted, { marginLeft: 4 }]}>Add bill</Text></Pressable>
-        <Pressable onPress={() => router.push('/settings/baskets')} style={T.row}><Plus color={theme.colors.muted} size={16} /><Text style={[T.muted, { marginLeft: 4 }]}>Add basket</Text></Pressable>
+        <AddRow label="Add bill" onPress={() => router.push('/settings/bills')} />
+        <AddRow label="Add basket" onPress={() => router.push('/settings/baskets')} />
       </View>
     </Screen>
   );

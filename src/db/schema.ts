@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { serial } from './lock';
 
 // Each entry is one migration step; PRAGMA user_version = number of steps applied. Plans 2–3 append steps.
-// Steps from 2 on must be safe to re-run: ensureStep2 repairs a DB whose version was bumped without the tables.
+// Steps 2 and 3 must be safe to re-run: ensureStep2 repairs a DB whose version was bumped without the tables.
 const STEPS: string[] = [
   `
   CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, opening_balance INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0);
@@ -45,6 +45,11 @@ const STEPS: string[] = [
   CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, text TEXT NOT NULL, category_id TEXT, max_amount INTEGER, max_count INTEGER, start_date TEXT NOT NULL, end_date TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS carry (id TEXT PRIMARY KEY, period_start TEXT NOT NULL, basket_id TEXT, amount INTEGER NOT NULL);
   INSERT OR IGNORE INTO categories (id, name, icon, basket_id, kind, spending, sort) VALUES ('untracked','Untracked','circle-help',NULL,'expense',1,99);
+  `,
+  `
+  ALTER TABLE goal_moves ADD COLUMN tx_id TEXT;
+  ALTER TABLE inv_entries ADD COLUMN tx_id TEXT;
+  ALTER TABLE debts ADD COLUMN tx_id TEXT;
   `,
 ];
 

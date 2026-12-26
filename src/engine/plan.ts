@@ -11,6 +11,7 @@ export type Tx = {
 export type Category = {
   id: string; name: string; icon: string; basketId: string | null; // null = Daily
   kind: 'expense' | 'income'; spending: boolean; // false for Bills/Savings/Debts system categories
+  archived?: boolean;
 };
 export type Basket = { id: string; name: string; budget: Millimes; sort: number };
 export type PlanInput = { income: Millimes; bills: Millimes; savings: Millimes; debts: Millimes; baskets: Basket[]; extra?: Millimes /* Σ planDelta this period */ };

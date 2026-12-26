@@ -15,9 +15,9 @@ import { GradientButton } from '../../src/ui/GradientButton';
 import { ProgressBar } from '../../src/ui/ProgressBar';
 import { Screen } from '../../src/ui/Screen';
 import { theme } from '../../src/ui/theme';
+import { fmtDate } from '../../src/ui/date';
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const fmtDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 function Card({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -76,7 +76,7 @@ export default function Insights() {
         <Pressable onPress={() => setViewDate(addDays(v.period.start, -1))} disabled={!canGoBack} hitSlop={10} accessibilityLabel="Previous month">
           <ChevronLeft color={canGoBack ? theme.colors.text : 'transparent'} size={22} />
         </Pressable>
-        <Text style={T.body}>{fmtDay(v.period.start)} – {fmtDay(v.period.end)}</Text>
+        <Text style={T.body}>{fmtDate(v.period.start)} – {fmtDate(v.period.end)}</Text>
         <Pressable onPress={() => { const n = addDays(v.period.end, 1); setViewDate(n >= f.period.start ? null : n); }} disabled={isNow} hitSlop={10} accessibilityLabel="Next month">
           <ChevronRight color={isNow ? 'transparent' : theme.colors.text} size={22} />
         </Pressable>

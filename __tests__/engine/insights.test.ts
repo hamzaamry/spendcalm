@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { accountTotals, batchCooking, categoryTotals, challengeProgress, leftover, paceSeries, weekdayTotals, type Challenge } from '../../src/engine/insights';
+import { accountTotals, batchCooking, categoryTotals, challengeProgress, leftover, leftoverToGoal, paceSeries, weekdayTotals, type Challenge } from '../../src/engine/insights';
 import type { Category, Tx } from '../../src/engine/plan';
 
 const cats: Category[] = [
@@ -63,4 +63,10 @@ test('leftover', () => {
     daily: 550_000, baskets: [{ basketId: 'a', amount: 0 }, { basketId: 'b', amount: 200_000 }], total: 750_000,
   });
   expect(leftover({ daily: 100_000, dailySpent: 300_000, baskets: [], byBasket: {} })).toEqual({ daily: 0, baskets: [], total: 0 });
+});
+
+test('leftoverToGoal never sends more than the account holds', () => {
+  expect(leftoverToGoal(300_000, 885_000)).toEqual({ toGoal: 300_000, keep: 0 });
+  expect(leftoverToGoal(2_910_000, 885_000)).toEqual({ toGoal: 885_000, keep: 2_025_000 });
+  expect(leftoverToGoal(300_000, -5_000)).toEqual({ toGoal: 0, keep: 300_000 });
 });

@@ -1,15 +1,15 @@
-import { Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { newId } from '../../db/repo';
 import { formatTND, parseAmount } from '../../engine/money';
 import { addDays } from '../../engine/period';
 import { useFinance } from '../../state/FinanceProvider';
-import { Choice, Field, Sheet, T } from '../../ui/Form';
+import { Choice, Field, Sheet, T, toOptions } from '../../ui/Form';
 import { GlassCard } from '../../ui/GlassCard';
 import { GradientButton } from '../../ui/GradientButton';
 import { theme } from '../../ui/theme';
 import { AmountSheet } from './AmountSheet';
+import { AddRow } from '../../ui/AddRow';
 
 const TYPES = ['SICAV', 'Gold', 'Stocks', 'Other'].map((t) => ({ label: t, value: t }));
 type Action = 'value' | 'contribution' | 'withdrawal' | null;
@@ -17,7 +17,7 @@ const pct = (gain: number, base: number) => (base > 0 ? `${gain >= 0 ? '+' : ''}
 
 export function InvestmentsView() {
   const f = useFinance();
-  const everyday = f.accounts.filter((a) => a.type === 'everyday');
+  const { everyday } = f;
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [type, setType] = useState('SICAV');
@@ -63,9 +63,7 @@ export function InvestmentsView() {
           </GlassCard>
         </Pressable>
       ))}
-      <Pressable onPress={() => { setName(''); setType('SICAV'); setMonthly(''); setStart(''); setError(''); setAdding(true); }} style={[T.row, { paddingVertical: 10 }]}>
-        <Plus color={theme.colors.muted} size={16} /><Text style={[T.muted, { marginLeft: 6, fontSize: 13 }]}>Add investment</Text>
-      </Pressable>
+      <AddRow label="Add investment" onPress={() => { setName(''); setType('SICAV'); setMonthly(''); setStart(''); setError(''); setAdding(true); }} />
 
       <Sheet visible={adding} onClose={() => setAdding(false)}>
         <Text style={T.h2}>Add investment</Text>
@@ -95,7 +93,7 @@ export function InvestmentsView() {
         initial={action === 'value' ? sel?.value : undefined} max={action === 'withdrawal' ? sel?.value : undefined}
         hint={action === 'value' ? 'Type what it is worth today.' : action === 'withdrawal' ? 'Added to this month\'s spending money.' : undefined}
         onSubmit={(amount) => f.actions.investmentEntry({ investmentId: sel!.id, kind: action!, amount, accountId: action === 'value' ? undefined : account })}>
-        {action !== 'value' && <Choice label={action === 'contribution' ? 'From' : 'To'} value={account} onChange={setAccount} options={everyday.map((a) => ({ label: a.name, value: a.id }))} />}
+        {action !== 'value' && <Choice label={action === 'contribution' ? 'From' : 'To'} value={account} onChange={setAccount} options={toOptions(everyday)} />}
       </AmountSheet>
     </View>
   );
