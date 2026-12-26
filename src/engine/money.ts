@@ -30,13 +30,3 @@ export function parseBalance(input: string): Millimes | null {
   const m = parseAmount(body);
   return m === null || !neg ? m : -m;
 }
-
-/** Apply one key to the typed amount string: one dot, max 3 decimals, no leading zeros. */
-export function pressKey(cur: string, key: string): string {
-  if (key === '⌫') return cur.slice(0, -1);
-  if (key === '.') return cur.includes('.') ? cur : (cur || '0') + '.';
-  const [whole, dec] = cur.split('.');
-  if (dec !== undefined) return dec.length >= 3 ? cur : cur + key;
-  if (whole.length >= 7) return cur;
-  return whole === '0' ? key : cur + key;
-}

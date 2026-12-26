@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { addDays, isValidDate } from '../src/engine/period';
 import { formatTND, parseAmount, toInput } from '../src/engine/money';
@@ -10,7 +10,6 @@ import { useFinance } from '../src/state/FinanceProvider';
 import { CatIcon } from '../src/ui/CatIcon';
 import { Choice, Field, T, toOptions } from '../src/ui/Form';
 import { GradientButton } from '../src/ui/GradientButton';
-import { Numpad } from '../src/ui/Numpad';
 import { OncePressable } from '../src/ui/Once';
 import { PlaceExtra } from '../src/features/goals/PlaceExtra';
 import { Pill } from '../src/ui/Pill';
@@ -59,6 +58,7 @@ export default function Add() {
   const linked = !!editing && (editing.planDelta != null
     || [...f.data.goalMoves, ...f.data.invEntries, ...f.data.debtPayments, ...f.data.debts].some((x) => x.txId === editing.id));
   const millimes = parseAmount(amount);
+  const badAmount = millimes === null && !/^[0.,]*$/.test(amount.trim()); // no error while still typing "0."
   const target = kind === 'expense' ? categoryId : kind === 'income' ? incomePick : toAccountId && toAccountId !== accountId ? toAccountId : undefined;
   const validDate = isValidDate(date);
   const canSave = millimes !== null && !!target && !!accountId && validDate;
@@ -96,13 +96,15 @@ export default function Add() {
     </View>
   );
   return (
-    <View style={{ flex: 1, backgroundColor: '#1A1433', paddingTop: 12, paddingHorizontal: 16, paddingBottom: insets.bottom + 10 }}>
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: '#1A1433' }}>
+    <View style={{ flex: 1, paddingTop: 12, paddingHorizontal: 16, paddingBottom: insets.bottom + 10 }}>
       <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.25)', marginBottom: 10 }} />
       <Segmented value={kind} options={['expense', 'income', 'transfer']} onChange={setKind} />
 
-      <Text style={{ textAlign: 'center', color: theme.colors.text, fontFamily: theme.font.extrabold, fontSize: 40, marginVertical: 8, fontVariant: ['tabular-nums'] }}>
-        {kind === 'income' ? '+' : ''}{formatTND(millimes ?? 0)}
-      </Text>
+      <TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" autoFocus={!amount} selectTextOnFocus
+        placeholder="0.000" placeholderTextColor="rgba(179,174,211,0.5)" accessibilityLabel="Amount (TND)"
+        style={{ textAlign: 'center', color: theme.colors.text, fontFamily: theme.font.extrabold, fontSize: 40, paddingVertical: 8, fontVariant: ['tabular-nums'] }} />
+      {badAmount && <Text style={[T.error, { textAlign: 'center' }]}>Type it like 12.500, with a dot and up to 3 decimals.</Text>}
 
       <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
         {kind !== 'transfer' && everyday.length > 1 && (
@@ -141,7 +143,7 @@ export default function Add() {
             {!!toAccountId && toAccountId !== accountId && <Text style={T.muted}>{accName(accountId)} → {accName(toAccountId)}</Text>}
           </>
         )}
-        <Pressable onPress={() => setMore(!more)} style={{ paddingVertical: 8 }}>
+        <Pressable onPress={() => { Keyboard.dismiss(); setMore(!more); }} style={{ paddingVertical: 8 }}>
           <Text style={T.muted}>{more ? '− Less' : '+ Note or date'}</Text>
         </Pressable>
         {more && (
@@ -154,7 +156,6 @@ export default function Add() {
         )}
       </ScrollView>
 
-      <Numpad value={amount} onChange={setAmount} />
       <GradientButton label={editing ? 'Save changes' : kind === 'income' && incomePick === EXTRA ? 'Next' : 'Save'} onPress={save} disabled={!canSave} />
       {editing && (
         <OncePressable onPress={async () => { await f.actions.deleteTx(editing.id); router.back(); }} style={{ alignItems: 'center', paddingTop: 10 }}>
@@ -162,5 +163,6 @@ export default function Add() {
         </OncePressable>
       )}
     </View>
+    </KeyboardAvoidingView>
   );
 }
