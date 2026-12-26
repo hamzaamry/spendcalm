@@ -1,3 +1,5 @@
+<img src="assets/icon.png" alt="spendcalm logo" width="96">
+
 # spendcalm
 
 A calm budgeting app for Android that answers one question: **how much can I spend today and still be fine until next payday?**
