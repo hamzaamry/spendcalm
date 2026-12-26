@@ -21,7 +21,8 @@
       "expo-sqlite",
       "expo-font",
       "expo-status-bar",
-      "expo-sharing"
+      "expo-sharing",
+      "./plugins/withReleaseSigning.js"
     ],
     "scheme": "myfinances",
     "backgroundColor": "#0E0B1F"

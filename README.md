@@ -36,6 +36,12 @@ npx expo run:android   # build and install on an emulator or a connected phone
 
 Release APK: `npx expo prebuild -p android`, then `cd android && ./gradlew assembleRelease`. The APK lands in `android/app/build/outputs/apk/release/`.
 
+## Releases
+
+Pull request titles look like `type(scope): what changed`, and the type sets the next version: `feat` is a minor, `fix`, `improve`, `perf` and `revert` are a patch, `!` before the colon is a major, anything else doesn't release. A push to `main` releases by itself once 4 releasable changes have merged; **Actions -> Release -> Run workflow** releases what is pending right away. The signed APK is on the [releases page](https://github.com/hamzaamry/spendcalm/releases).
+
+A local release build uses the key described in `~/.config/spendcalm/keystore.properties`, or the debug key without it. An app signed with one key can't be updated by an APK signed with another.
+
 ## Layout
 
 - `src/engine/`: pure money logic (periods, plan, safe-to-spend, goals, debts, insights), covered by the tests in `__tests__/`
