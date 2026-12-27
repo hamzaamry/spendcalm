@@ -16,6 +16,7 @@ export const C = {
   or: '#ffb27f',
   gr: '#7fd6ae',
   red: '#ff9a8a',
+  bad: '#e5574b',
   save: '#199e70',
   blue: '#3987e5',
   orange: '#d95926',

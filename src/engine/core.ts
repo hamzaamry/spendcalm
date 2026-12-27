@@ -215,11 +215,11 @@ export class Money {
   get salaryNear() {
     return this.s.due || (this.s.salary > 0 && this.days() <= 3);
   }
-  /** What a day took from the daily number: no baskets, no automatic payments. */
-  spentOn(d: ISODate) {
+  /** What a day, or all days up to `to`, took from the daily number: no baskets, no automatic payments. */
+  spentOn(d: ISODate, to = d) {
     return sum(
       since(this.s.tx, d).filter(
-        (t) => t.k === 'pay' && !t.job && !t.fix && t.d === d && t.src[0] === 'c' && this.card(kid(t.src)),
+        (t) => t.k === 'pay' && !t.job && !t.fix && t.d <= to && t.src[0] === 'c' && this.card(kid(t.src)),
       ),
       (t) =>
         t.a +
@@ -279,10 +279,11 @@ export class Money {
     const c = k[0] === 'c' && this.card(kid(k));
     return this.avail(k) + (c && c.type === 'food' ? Math.max(0, this.main()[0]?.bal ?? 0) : 0);
   }
-  /** What a goal needs each month to be ready on time. */
+  /** What a goal needs from each salary to be ready on time. */
   per(g: Goal) {
     if (!g.by) return 0;
-    const months = Math.max(1, monthsBetween(this.s.date, g.by));
+    const salary = this.s.due ? this.start : addDays(this.s.end, 1); // the next one to come
+    const months = Math.max(1, monthsBetween(salary, g.by));
     return wholeUp(Math.max(0, g.target - g.saved) / months);
   }
   /** What I pay most often, with the amount and card of the last time. */

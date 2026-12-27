@@ -17,9 +17,18 @@ import {
   ChartNoAxesColumn,
   Wallet,
 } from 'lucide-react-native';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from 'react';
 import {
   Animated,
+  Keyboard,
   Pressable,
   StyleSheet,
   Text,
@@ -517,7 +526,15 @@ export function Seg<V extends string>({
               paddingHorizontal: 4,
             }}
           >
-            <Txt w={600} s={14} c={v === value ? C.ink : C.mu} numberOfLines={1} maxFontSizeMultiplier={1.25}>
+            <Txt
+              w={600}
+              s={14}
+              c={v === value ? C.ink : C.mu}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+              maxFontSizeMultiplier={1.25}
+            >
               {l}
             </Txt>
           </Pressable>
@@ -605,6 +622,33 @@ export const Amount = ({ label = 'Amount in TND', ...p }: TextInputProps & { lab
     />
   </View>
 );
+/** A small amount inside a row or a drawing: tapping it selects what is there. */
+export function PriceInput(p: TextInputProps) {
+  const [focused, setFocused] = useState(false);
+  const ref = useRef<ComponentRef<typeof TextInput>>(null);
+  // without its keyboard it is done: tapping it again selects the amount again
+  useEffect(() => {
+    if (!focused) return;
+    const hidden = Keyboard.addListener('keyboardDidHide', () => ref.current?.blur());
+    return () => hidden.remove();
+  }, [focused]);
+  return (
+    <TextInput
+      ref={ref}
+      keyboardType="decimal-pad"
+      placeholder="0"
+      placeholderTextColor={C.dim}
+      selectionColor={C.ac}
+      cursorColor={C.ac}
+      {...p}
+      // Android selects the text once more at the next layout, which comes after the first digit:
+      // typing 215 gave 15. Turning it off once focused leaves only the first selection.
+      selectTextOnFocus={!focused}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    />
+  );
+}
 export function Switch({ on }: { on: boolean }) {
   const v = useAnimatedValue(on ? 1 : 0);
   useEffect(() => {

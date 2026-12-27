@@ -10,9 +10,9 @@ import { Amount, Chip, Chips, Field, H, Label, Mute, Quiet, Seg, type Option } f
 import { C } from '../ui/theme';
 import { Body, firstCard, freeChange, places, Save, soft, split, typed, useTry } from './form';
 
-type Kind = 'pay' | 'in' | 'move';
-/** Paid, received or moved: the amount stays when I switch. */
-const Kinds = ({ value, amt }: { value: Kind; amt: string }) => {
+type Kind = 'pay' | 'in' | 'move' | 'what';
+/** Paid, received, moved or only asking: the amount stays when I switch. */
+export const Kinds = ({ value, amt }: { value: Kind; amt: string }) => {
   const ui = useUi();
   return (
     <Seg
@@ -22,6 +22,7 @@ const Kinds = ({ value, amt }: { value: Kind; amt: string }) => {
         ['pay', 'I paid'],
         ['in', 'I received'],
         ['move', 'Move'],
+        ['what', 'What if?'],
       ]}
       onChange={(k) => k !== value && ui.open(k as Kind, { amt })}
     />
