@@ -19,7 +19,7 @@ export function typed(t: string | undefined): Millimes {
     throw new Say(
       `Is that ${x.replace(',', '')} or ${formatTND(+x.replace(',', ''))}? Type it without the comma.`,
     );
-  if (/^0*[.,]?0*$/.test(x)) return 0;
+  if (/^0*([.,]0*)?$/.test(x)) return 0;
   throw new Say('Type an amount, like 13.2');
 }
 /** The same, while still typing: never complains. */

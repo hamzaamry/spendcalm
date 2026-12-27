@@ -3,16 +3,9 @@ import type { Millimes } from './types';
 /** 13200 → "13.2": no zeros at the end. */
 export function formatTND(m: Millimes): string {
   const abs = Math.abs(Math.round(m));
-  const frac = String(abs % 1000)
-    .padStart(3, '0')
-    .replace(/0+$/, '');
-  return (
-    (m < 0 && abs ? '-' : '') +
-    Math.floor(abs / 1000)
-      .toString()
-      .replace(/\B(?=(\d{3})+(?!\d))/g, ',') +
-    (frac && '.' + frac)
-  );
+  let [whole, frac] = String(abs / 1000).split('.');
+  for (let i = whole.length - 3; i > 0; i -= 3) whole = `${whole.slice(0, i)},${whole.slice(i)}`;
+  return (m < 0 && abs ? '-' : '') + whole + (frac ? `.${frac}` : '');
 }
 
 /** Millimes as editable text ("12.5"); empty for 0 so the placeholder shows. */

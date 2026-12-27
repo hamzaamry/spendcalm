@@ -235,7 +235,7 @@ function Message({ sheet }: { sheet: boolean }) {
   }, [toast, v, hush]);
   if (!shown) return null;
   const undo = shown.undo;
-  const words = m?.s.hide && !sheet ? shown.text.replace(/-?[\d,.]*\dTND/g, '●●●TND') : shown.text;
+  const words = m?.s.hide && !sheet ? shown.text.replace(/-?\d[\d,.]{0,20}TND/g, '●●●TND') : shown.text;
   return (
     <Animated.View
       pointerEvents="box-none"
