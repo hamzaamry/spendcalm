@@ -1,72 +1,70 @@
 import {
-  PlusJakartaSans_400Regular,
-  PlusJakartaSans_500Medium,
-  PlusJakartaSans_600SemiBold,
-  PlusJakartaSans_700Bold,
-  PlusJakartaSans_800ExtraBold,
+  HankenGrotesk_400Regular,
+  HankenGrotesk_500Medium,
+  HankenGrotesk_600SemiBold,
+  HankenGrotesk_700Bold,
   useFonts,
-} from "@expo-google-fonts/plus-jakarta-sans";
-import { Stack } from "expo-router";
-import { SQLiteProvider } from "expo-sqlite";
-import { StatusBar } from "expo-status-bar";
-import { Text, View } from "react-native";
-import { migrate } from "../src/db/schema";
-import { Updates } from "../src/features/updates/Updates";
-import { FinanceProvider, useFinance } from "../src/state/FinanceProvider";
-import { LockGate } from "../src/system/lock";
-import { theme } from "../src/ui/theme";
+} from '@expo-google-fonts/hanken-grotesk';
+import { Stack } from 'expo-router';
+import { SQLiteProvider } from 'expo-sqlite';
+import { StatusBar } from 'expo-status-bar';
+import type { ReactNode } from 'react';
+import { View } from 'react-native';
+import { migrate } from '../src/db/schema';
+import { SHEETS } from '../src/sheets';
+import { Updates } from '../src/sheets/update';
+import { StoreProvider, useStore } from '../src/state/Store';
+import { LockGate } from '../src/system/lock';
+import { Host } from '../src/ui/Host';
+import { Cta, Mute, Say } from '../src/ui/kit';
+import { reduced } from '../src/ui/motion';
+import { C } from '../src/ui/theme';
+
+const Blank = () => <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
 export default function RootLayout() {
-  const [loaded] = useFonts({
-    PlusJakartaSans_400Regular,
-    PlusJakartaSans_500Medium,
-    PlusJakartaSans_600SemiBold,
-    PlusJakartaSans_700Bold,
-    PlusJakartaSans_800ExtraBold,
+  const [loaded, failed] = useFonts({
+    HankenGrotesk_400Regular,
+    HankenGrotesk_500Medium,
+    HankenGrotesk_600SemiBold,
+    HankenGrotesk_700Bold,
   });
-  if (!loaded)
-    return <View style={{ flex: 1, backgroundColor: theme.colors.bg }} />;
+  if (!loaded && !failed) return <Blank />;
   // db file keeps its old name: renaming it would lose existing data
   return (
     <SQLiteProvider databaseName="myfinances.db" onInit={migrate}>
-      <FinanceProvider>
+      <StoreProvider>
         <StatusBar style="light" />
         <Ready>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: theme.colors.bg },
-            }}
-          >
-            <Stack.Screen name="add" options={{ presentation: "modal" }} />
-          </Stack>
+          <Host sheets={SHEETS}>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: C.bg },
+                animation: reduced() ? 'none' : 'slide_from_right',
+              }}
+            >
+              <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+              <Stack.Screen name="setup" options={{ animation: 'fade' }} />
+            </Stack>
+            <Updates />
+          </Host>
         </Ready>
-      </FinanceProvider>
+      </StoreProvider>
     </SQLiteProvider>
   );
 }
 
-/** Screens may assume derived finance state exists. */
-function Ready({ children }: { children: React.ReactNode }) {
-  const { ready, error, data } = useFinance();
-  if (error && !ready)
-    return (
-      <View style={{ flex: 1, backgroundColor: theme.colors.bg, justifyContent: "center", padding: 24 }}>
-        <Text style={{ color: theme.colors.text, fontFamily: theme.font.bold, fontSize: 18 }}>Something went wrong loading your data.</Text>
-        <Text style={{ color: theme.colors.muted, marginTop: 8 }}>Your data is still on the phone. Details: {error}</Text>
-      </View>
-    );
-  return ready ? (
-    <LockGate enabled={data?.settings.app_lock === "1"}>
-      {children}
-      <Updates />
-      {error && (
-        <Text style={{ position: "absolute", left: 14, right: 14, top: 40, backgroundColor: "#2A2250", borderRadius: 12, padding: 10, color: theme.colors.warning }}>
-          Couldn't refresh, these numbers may be out of date. {error}
-        </Text>
-      )}
-    </LockGate>
-  ) : (
-    <View style={{ flex: 1, backgroundColor: theme.colors.bg }} />
+/** Screens may count on the money being there. */
+function Ready({ children }: { children: ReactNode }) {
+  const { m, error, settings, refresh } = useStore();
+  if (m) return <LockGate enabled={settings.app_lock === '1'}>{children}</LockGate>;
+  if (!error) return <Blank />;
+  return (
+    <View style={{ flex: 1, backgroundColor: C.bg, justifyContent: 'center', padding: 24 }}>
+      <Say>Something went wrong loading your data.</Say>
+      <Mute style={{ marginTop: 8 }}>Your data is still on the phone. Details: {error}</Mute>
+      <Cta label="Try again" onPress={refresh} />
+    </View>
   );
 }

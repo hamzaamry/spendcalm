@@ -8,13 +8,14 @@
     "userInterfaceStyle": "dark",
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0E0B1F",
+        "backgroundColor": "#131216",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.myfinances.app",
+      "blockedPermissions": ["android.permission.READ_MEDIA_IMAGES"],
       "permissions": ["REQUEST_INSTALL_PACKAGES"]
     },
     "plugins": [
@@ -30,9 +31,15 @@
           "color": "#FF8A4C"
         }
       ],
-      "./plugins/withReleaseSigning.js"
+      "./plugins/withReleaseSigning.js",
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false
+        }
+      ]
     ],
     "scheme": "spendcalm",
-    "backgroundColor": "#0E0B1F"
+    "backgroundColor": "#131216"
   }
 }

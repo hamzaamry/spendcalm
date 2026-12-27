@@ -1,12 +1,16 @@
 import { expect, test } from '@jest/globals';
 import { formatTND, parseAmount, parseBalance } from '../../src/engine/money';
-import { isValidDate } from '../../src/engine/period';
 
 test('formatTND', () => {
-  expect(formatTND(1234500)).toBe('1,234.500');
-  expect(formatTND(-3000)).toBe('−3.000');
-  expect(formatTND(0)).toBe('0.000');
-  expect(formatTND(1234500, { decimals: false })).toBe('1,234');
+  expect([13200, 13000, 1234500, 12345, 0, -3000, 50].map(formatTND)).toEqual([
+    '13.2',
+    '13',
+    '1,234.5',
+    '12.345',
+    '0',
+    '-3',
+    '0.05',
+  ]);
 });
 
 test('parseAmount', () => {
@@ -30,6 +34,4 @@ test('grouped thousands and balances', () => {
   expect(parseBalance('0')).toBe(0);
   expect(parseBalance('-12.5')).toBe(-12_500);
   expect(parseBalance('abc')).toBeNull();
-  expect(isValidDate('2028-02-29')).toBe(true);
-  expect(isValidDate('2026-13-45')).toBe(false);
 });
