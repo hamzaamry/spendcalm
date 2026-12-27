@@ -29,6 +29,3 @@ export function periodFor(date: ISODate, salaryDay: number): Period {
   const [sy, sm] = parse(start);
   return { start, end: addDays(dayInMonth(sy, sm + 1, salaryDay), -1) };
 }
-
-export const daysLeft = (today: ISODate, period: { end: ISODate }): number =>
-  Math.max(1, daysBetween(today, period.end) + 1);

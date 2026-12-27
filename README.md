@@ -8,21 +8,22 @@ A calm budgeting app for Android that answers one question: **how much can I spe
 
 ## What it does
 
-- **Safe to spend today:** one number on the home screen. Bills, savings and debt repayments are set aside first; what's left is spread over the days until the next salary.
-- **Month = salary to salary:** a budget month runs from your payday to the day before the next one, not the calendar month.
-- **Baskets:** optional spending limits for things like groceries or going out, on top of the daily number.
-- **Auto entries:** recurring things (office-day coffee, bills) get added for you to confirm or skip.
-- **Goals, investments and debts:** savings goals with a monthly plan, manually tracked investments, money you owe or are owed.
-- **Insights:** spending by weekday, pace vs plan, categories compared with last month, net worth over time.
-- **Month review:** on payday, close the month, carry the leftover over, and match the app against your real bank balance.
-- **Copy for Claude:** copies a text summary of the month (no notes, no names) to paste into an AI chat for advice.
-- **Reminders, app lock** (fingerprint or screen lock) **and JSON backups** to a folder of your choice.
+- **Safe to spend today:** one number on the home screen. Automatic payments, savings and baskets are taken out first; what's left is spread over the days until the next salary.
+- **Month = salary to salary:** a month runs from your payday to the day before the next one, not the calendar month. On payday, one sheet splits the salary between goals, baskets and free money.
+- **Cards:** normal cards, a food-only card and savings. Every payment says where it was paid from, and a food card counts towards your baskets.
+- **Baskets:** optional monthly limits for things like groceries or going out. Nothing is created for you.
+- **Automatic payments:** rent, a subscription, transport on workdays. They leave by themselves on their day. For bills that come every few months, save a part each month, up to a limit.
+- **Goals and debts:** what to save each month to be ready on time, what you owe and what you are owed.
+- **Stats:** where the month went, day by day, what changed, months compared, when you'll reach your goals, and your own habits.
+- **Small things:** pay again in one tap, compare the app with your bank, hide amounts, hold a section to move it.
+- **Card numbers to pay online**: number, date and code behind your fingerprint, each with a copy button.
+- **Reminders, app lock** (fingerprint or screen lock) **and JSON backups**, by hand or every week to a folder of your choice.
 
 Currency is the Tunisian dinar (TND, 3 decimals). There's no multi-currency support.
 
 ## Privacy
 
-Everything stays on the phone in a local SQLite database. No accounts, no server, no analytics, no bank sync. Nothing leaves the device unless you export a backup or copy the summary yourself.
+Everything stays on the phone in a local SQLite database. No accounts, no server, no analytics, no bank sync. Nothing leaves the device unless you export a backup yourself. Card numbers are optional: they are kept outside the database, encrypted with a key that stays on the phone, shown only after a fingerprint or screen lock, and never part of a backup.
 
 ## Stack
 
@@ -46,10 +47,13 @@ A local release build uses the key described in `~/.config/spendcalm/keystore.pr
 
 ## Layout
 
-- `src/engine/`: pure money logic (periods, plan, safe-to-spend, goals, debts, insights), covered by the tests in `__tests__/`
-- `src/db/`: SQLite schema, migrations and queries
-- `src/state/FinanceProvider.tsx`: loads data and derives everything the screens show
+- `src/engine/core.ts`: all the money rules, in one class without any storage or screen code; `stats.ts` reads the same data
+- `src/db/`: SQLite schema, loading and saving, backups, and the conversion from the first version's data
+- `src/state/Store.tsx`: runs an action on a copy of the data, saves the difference, then shows it
+- `src/ui/`, `src/sheets/`: the building blocks, charts and forms
 - `app/`: screens (expo-router)
+
+The rules are covered by the tests in `__tests__/`.
 
 ## License
 

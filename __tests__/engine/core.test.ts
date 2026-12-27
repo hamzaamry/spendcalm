@@ -1,0 +1,236 @@
+import { expect, test } from '@jest/globals';
+import { merge, Money, Say, type Key } from '../../src/engine/core';
+import { addDays } from '../../src/engine/period';
+import { demo, K, T } from '../../test-utils/helpers';
+
+const see = (m: Money) => [m.free(), m.left(), m.card('1')!.bal, m.card('2')!.bal].map((x) => x / 1000);
+const START = [550, 17, 1297.5, 120];
+const last = (m: Money) => m.s.tx.reduce((a, t) => (t.n > a.n ? t : a));
+const bk = (m: Money) => m.baskets().map((j) => j.held / 1000);
+
+test('the numbers on Home', () => {
+  const m = demo();
+  expect([...see(m), m.allow() / 1000, m.days(), m.sav() / 1000]).toEqual([...START, 25, 22, 2300]);
+  expect(m.s.cards.map((c) => m.cFree(c) / 1000)).toEqual([550, 120, 2300]);
+});
+
+test('a payment lowers today; editing and deleting put it right', () => {
+  const m = demo();
+  m.pay({ amt: K(13.2), what: 'Transport', from: 'c:1' }, T);
+  expect(see(m)).toEqual([536.8, 3.8, 1284.3, 120]);
+  const id = last(m).id;
+  m.pay({ id, amt: K(5), what: 'Transport', from: 'c:1' }, T);
+  expect(see(m)).toEqual([545, 12, 1292.5, 120]);
+  expect(last(m).id).toBe(id);
+  m.delTx(id);
+  expect(see(m)).toEqual(START);
+});
+
+test('baskets: any card pays, today is untouched, and only what is over comes from free money', () => {
+  const m = demo();
+  expect(m.pay({ amt: K(10), what: 'b:15', from: 'c:2' }, T)).toBe('Groceries & food: 147.5TND left.');
+  expect([bk(m), see(m)]).toEqual([[65, 147.5], [550, 17, 1297.5, 110]]);
+  m.delTx(last(m).id);
+  m.pay({ amt: K(70), what: 'b:14', from: 'c:1' }, T);
+  expect([bk(m), see(m).slice(0, 2)]).toEqual([[0, 157.5], [545, 12]]);
+  m.delTx(last(m).id);
+  expect([bk(m), see(m)]).toEqual([[65, 157.5], START]);
+});
+
+test('a food card that is too small takes the rest from the main card', () => {
+  const m = demo();
+  m.pay({ amt: K(150), what: 'b:15', from: 'c:2' }, T);
+  expect([bk(m), see(m)]).toEqual([[65, 7.5], [550, 17, 1267.5, 0]]);
+  expect(last(m).sub).toBe('Pluxee + Attijari');
+  m.delTx(last(m).id);
+  expect(see(m)).toEqual(START);
+});
+
+test('last month\'s payments never touch this month\'s baskets', () => {
+  const m = demo();
+  m.delTx('t6'); // 110TND of groceries, last month
+  expect([bk(m), m.card('1')!.bal]).toEqual([[65, 157.5], K(1407.5)]);
+  const old = demo(); old.s.tx = old.s.tx.map((t) => (t.id === 't6' ? { ...t, bk: '15', mv: [['p:15', -K(110)], ['c:1', -K(110)]] } : t));
+  old.delTx('t6');
+  expect(bk(old)).toEqual([65, 157.5]);
+  m.pay({ amt: K(20), what: 'b:15', from: 'c:1', d: '2026-12-24' }, T);
+  expect(bk(m)).toEqual([65, 157.5]);
+});
+
+test('a bill paid from its pot; the part the pot lacks comes from free money', () => {
+  const m = demo();
+  m.pay({ amt: K(120), what: 'Bill', from: 'p:13' }, T);
+  expect([m.job('13')!.held, m.free() / 1000]).toEqual([0, 530]);
+  m.delTx(last(m).id);
+  expect([m.job('13')!.held / 1000, see(m)]).toEqual([100, START]);
+});
+
+test('refused actions explain why and change nothing', () => {
+  const m = demo(), before = JSON.stringify(m.s);
+  const no = (fn: (c: Money) => unknown, text: string) => { const c = m.copy(); expect(() => fn(c)).toThrow(new Say(text)); };
+  no((c) => c.pay({ amt: K(9999), what: 'Other', from: 'c:1' }, T), "There's only 1297.5TND there. Pick another place.");
+  no((c) => c.pay({ amt: 0, what: 'Other', from: 'c:1' }, T), 'Type an amount, like 13.2');
+  no((c) => c.pay({ amt: NaN, what: 'Other', from: 'c:1' }, T), 'Type an amount, like 13.2');
+  no((c) => c.transfer({ amt: K(600), from: 'c:1', to: 'g:21' }, T), "There's only 550TND there. Pick another place.");
+  no((c) => c.transfer({ amt: K(1), from: 'c:1', to: '' }, T), 'Pick where it goes.');
+  no((c) => c.settle({ id: '31', amt: K(90), from: 'c:1' }, T), 'Only 80TND is left.');
+  no((c) => c.settle({ id: '32', amt: K(90), from: 'c:1' }, T), 'Ines only owes you 40TND.');
+  no((c) => c.saveBasket({ name: ' ', amt: K(5) }), 'Give it a name.');
+  no((c) => c.saveBasket({ name: 'groceries & FOOD', amt: K(5) }), 'You already have a basket called groceries & FOOD.');
+  no((c) => c.delCard('1', T), 'Attijari still has 1297.5TND. Move or correct it first.');
+  no((c) => c.saveJob({ name: 'Taxi', amt: K(5), kind: 'out', freq: 'week', days: [], from: '1' }), 'Pick at least one day.');
+  expect(JSON.stringify(m.s)).toBe(before);
+});
+
+test('debts: paying one back costs money, and deleting the entry brings the debt back', () => {
+  const m = demo();
+  m.settle({ id: '31', amt: K(30), from: 'c:1' }, T);
+  expect([m.free() / 1000, m.debt('31')!.left / 1000]).toEqual([520, 50]);
+  m.delTx(last(m).id);
+  expect([m.free() / 1000, m.debt('31')!.left / 1000]).toEqual([550, 80]);
+  m.addDebt({ dir: 'owe', name: 'Bank', amt: K(100), from: '' }, T);
+  expect(m.free() / 1000).toBe(550);
+  m.addDebt({ dir: 'owe', name: 'Mum', amt: K(100), from: 'c:1' }, T);
+  expect(m.free() / 1000).toBe(650);
+  const borrowed = last(m), mum = m.s.debts.find((d) => d.name === 'Mum')!;
+  m.settle({ id: mum.id, amt: K(10), from: 'c:1' }, T);
+  expect(() => m.copy().delTx(borrowed.id)).toThrow('repayments');
+  m.delTx(last(m).id); m.delTx(borrowed.id);
+  expect([m.free() / 1000, m.s.debts.some((d) => d.name === 'Mum')]).toEqual([550, false]);
+  m.receive({ amt: K(40), what: 'd:32', from: 'c:1' }, T);
+  expect([m.free() / 1000, m.debt('32')!.left]).toEqual([590, 0]);
+});
+
+test('automatic payments: reserved, paid on their day, and paid early once', () => {
+  const m = demo();
+  m.saveJob({ name: 'Taxi', amt: K(5), kind: 'out', freq: 'week', days: [5, 1, 2, 3, 4], from: '1' });
+  expect(m.free() / 1000).toBe(475);
+  m.roll('2027-01-04');
+  expect([m.free(), m.left(), m.card('1')!.bal].map((x) => x / 1000)).toEqual([475, 22, 1292.5]);
+  m.roll('2027-01-05');
+  expect([m.free() / 1000, m.card('1')!.bal / 1000]).toEqual([475, 787.5]);
+  m.delJob(m.s.jobs.find((j) => j.name === 'Taxi')!.id);
+  expect(m.free() / 1000).toBe(540);
+  m.payNow('12');
+  expect([m.free() / 1000, m.card('1')!.bal / 1000]).toEqual([540, 742.5]);
+  const early = last(m).id;
+  const c = m.copy(); c.roll('2027-01-10'); expect(c.card('1')!.bal / 1000).toBe(742.5);
+  m.delTx(early); m.roll('2027-01-10');
+  expect(m.card('1')!.bal / 1000).toBe(742.5); // deleted, so it is due again
+});
+
+test('opening twice in a day, or with the clock set back, pays nothing twice', () => {
+  const m = demo(); m.roll('2027-01-05'); const bal = m.card('1')!.bal, n = m.s.tx.length;
+  m.roll('2027-01-05'); m.roll('2027-01-04');
+  expect([m.card('1')!.bal, m.s.tx.length, m.free() / 1000]).toEqual([bal, n, 550]);
+  m.roll('2027-01-05'); m.roll('2027-01-06');
+  expect(m.card('1')!.bal).toBe(bal);
+});
+
+test('payday a few days early, on the day, and after a long time away', () => {
+  const m = demo(); m.s.date = m.s.ran = '2027-01-20'; m.s.jobs = m.s.jobs.filter((j) => j.kind !== 'out');
+  const f = m.paydaySuggestion(), left = m.paydayLeft(f);
+  m.payday(f);
+  expect([m.free(), m.s.end, m.start, m.s.due]).toEqual([left, '2027-02-24', '2027-01-20', false]);
+  expect(bk(m)).toEqual([100, 200]);
+  expect(m.job('13')!.held / 1000).toBe(150);
+
+  const d = demo(); d.roll('2027-01-25');
+  expect([d.s.due, d.start, d.s.end, d.s.starts.length]).toEqual([true, '2027-01-25', '2027-02-24', 3]);
+  const g = d.paydaySuggestion(), l = d.paydayLeft(g); d.payday(g);
+  expect(d.free()).toBe(l);
+  expect(d.s.chk).toBe(true);
+
+  const away = demo(); away.roll('2027-04-02');
+  expect([away.start, away.s.end, away.s.tx.filter((t) => t.w === 'Rent').map((t) => t.d)]).toEqual(['2027-03-25', '2027-04-24', ['2027-03-05', '2027-02-05', '2027-01-05']]);
+});
+
+test('a salary logged late in the month stays in that month and fills no pot twice', () => {
+  const m = demo(), end = m.s.end, f = m.paydaySuggestion(), left = m.paydayLeft(f);
+  m.payday(f);
+  expect([m.s.end, m.start, m.job('13')!.held / 1000, m.free()]).toEqual([end, '2026-12-25', 100, left]);
+});
+
+test.each([[31, '2027-01-31', '2027-02-27', '2027-03-30'], [30, '2027-01-30', '2027-02-27', '2027-03-29'], [1, '2027-02-01', '2027-02-28', '2027-03-31']])('payday on the %i: every month starts and ends on a payday', (payDay, first, end1, end2) => {
+  const m = demo(); m.saveSalary({ amt: K(2000), day: payDay });
+  m.roll(first); expect([m.start, m.s.end]).toEqual([first, end1]);
+  m.roll(addDays(end1, 1)); expect([m.start, m.s.end]).toEqual([addDays(end1, 1), end2]);
+});
+
+test('the balance check never counts as spending of the day', () => {
+  const m = demo();
+  expect(m.check([{ id: '1', bal: K(1297.5) }, { id: '2', bal: K(120) }])).toBe('Everything matches.');
+  m.check([{ id: '1', bal: K(1285) }]);
+  expect([...see(m), last(m).w]).toEqual([537.5, 16, 1285, 120, 'Forgotten']);
+  m.pay({ id: last(m).id, amt: K(12.5), what: 'Health', from: 'c:1' }, T);
+  expect(see(m)).toEqual([537.5, 16, 1285, 120]);
+  m.check([{ id: '1', bal: K(1300) }]);
+  expect([last(m).w, m.card('1')!.bal]).toEqual(['Found', K(1300)]);
+});
+
+test('goals: removing one keeps its money; used money cannot be un-saved', () => {
+  const m = demo();
+  m.transfer({ amt: K(50), from: 'c:1', to: 'g:21' }, T);
+  const saved = last(m).id;
+  expect([m.free() / 1000, m.sav() / 1000]).toEqual([500, 2350]);
+  m.transfer({ amt: K(1440), from: 'g:21', to: 'c:1' }, T);
+  expect(() => m.copy().delTx(saved)).toThrow('already left');
+  m.delGoal('22');
+  expect([m.s.loose / 1000, m.nm('g:22')]).toEqual([900, 'Trip']);
+});
+
+test('pay again uses the last amount, card and basket', () => {
+  const m = demo();
+  expect(m.usual().map((t) => t.w)).toEqual(['Groceries & food', 'Going out & fun', 'Transport', 'Clothes']);
+  m.again('t0', T);
+  expect(see(m)).toEqual([542, 9, 1289.5, 120]);
+});
+
+test('sections that come and go keep their place', () => {
+  expect(merge(['b', 'a'], ['a', 'b', 'c'])).toEqual(['b', 'c', 'a']);
+  expect(merge(['a'], ['x', 'a'])).toEqual(['x', 'a']);
+});
+
+/** Hundreds of random actions: whatever happens, the books balance and undoing everything returns to the start. */
+test.each([1, 2, 3, 4, 5, 6, 7, 8])('random use, seed %i', (seed) => {
+  let x = seed * 7919; const rnd = (n: number) => ((x = (x * 48271) % 2147483647) % n);
+  let m = demo();
+  const total = (q: Money) => q.pool().reduce((s, c) => s + c.bal, 0) + q.sav();
+  const flows = (q: Money) => q.s.tx.reduce((s, t) => s + t.mv.filter(([k]) => k[0] !== 'p' && k[0] !== 'd').reduce((a, v) => a + v[1], 0), 0);
+  const base = total(m) - flows(m);
+  for (let i = 0; i < 400; i++) {
+    const c = m.copy(), amt = 1 + rnd(120_000), places: Key[] = ['c:1', 'c:2', 'p:13', 'g:21', 'g:22', 'l:'], pick = <V,>(v: V[]) => v[rnd(v.length)];
+    try {
+      const act = rnd(16);
+      if (act < 4) c.pay({ amt, what: pick(['b:14', 'b:15', 'Transport', 'Bill']), from: pick(places), d: addDays(c.s.date, -rnd(3)) }, T);
+      else if (act === 4) c.pay({ id: pick(c.s.tx).id, amt, what: 'b:15', from: 'c:1' }, T);
+      else if (act === 5) c.receive({ amt, what: 'Extra money', from: pick(['c:1', 'c:2', 'p:13']) }, T);
+      else if (act < 8) c.transfer({ amt, from: pick(places), to: pick(places) }, T);
+      else if (act === 8 && c.s.debts.length) c.settle({ id: pick(c.s.debts).id, amt, from: 'c:1' }, T);
+      else if (act === 9) c.addDebt({ dir: pick(['owe', 'owed'] as const), name: 'X', amt, from: 'c:1' }, T);
+      else if (act < 12) c.delTx(pick(c.s.tx).id);
+      else if (act === 12) c.check([{ id: '1', bal: rnd(3_000_000) }]);
+      else if (act === 13) c.saveBasket({ id: '14', name: 'Fun', amt });
+      else if (act === 14) c.roll(addDays(c.s.date, 1 + rnd(12)));
+      else if (c.s.due) c.payday(c.paydaySuggestion());
+      m = c;
+    } catch (e) { if (!(e instanceof Say)) throw e; }
+    expect(total(m) - flows(m)).toBe(base);
+    expect(m.s.jobs.every((j) => j.held >= 0)).toBe(true);
+    expect(m.s.debts.every((d) => d.left >= 0 && d.left <= d.total)).toBe(true);
+    expect(m.left()).toBeLessThanOrEqual(m.allow());
+    expect(m.s.tx.every((t, k, a) => !k || a[k - 1].d > t.d || (a[k - 1].d === t.d && a[k - 1].n > t.n))).toBe(true);
+  }
+});
+
+test('money can move out of a basket and into one, and nothing gets lost', () => {
+  const m = demo(), all = () => m.s.cards.reduce((x, c) => x + m.cBal(c), 0), total = all(), free = m.free();
+  m.transfer({ amt: K(20), from: 'p:14', to: 'g:21' }, T);
+  expect([m.job('14')!.held / 1000, m.goal('21')!.saved / 1000, all(), m.free()]).toEqual([45, 1420, total, free]);
+  m.transfer({ amt: K(30), from: 'c:1', to: 'p:14' }, T);
+  expect([m.job('14')!.held / 1000, all(), m.free()]).toEqual([75, total, free - K(30)]);
+  m.transfer({ amt: K(10), from: 'p:14', to: 'c:1' }, T);
+  expect([m.job('14')!.held / 1000, all(), m.free()]).toEqual([65, total, free - K(20)]);
+  for (const t of [...m.s.tx].slice(0, 3)) m.delTx(t.id);
+  expect([m.job('14')!.held / 1000, all(), m.free()]).toEqual([65, total, free]);
+});

@@ -51,6 +51,11 @@ const STEPS: string[] = [
   ALTER TABLE inv_entries ADD COLUMN tx_id TEXT;
   ALTER TABLE debts ADD COLUMN tx_id TEXT;
   `,
+  // One row per card, automatic payment, goal, debt and entry (engine/core.ts). The tables above are no longer written:
+  // convert.ts reads them once, and again when an older backup is restored.
+  `
+  CREATE TABLE IF NOT EXISTS items (kind TEXT NOT NULL, id TEXT NOT NULL, sort INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (kind, id));
+  `,
 ];
 
 export const migrate = (db: SQLiteDatabase) => serial(() => migrateNow(db));

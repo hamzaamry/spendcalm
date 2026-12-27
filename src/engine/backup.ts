@@ -1,6 +1,6 @@
 type Tables = Record<string, Record<string, unknown>[]>;
 
-export const BACKUP_VERSION = 4;
+export const BACKUP_VERSION = 5;
 // every table a full dump has had since version 3
 const TABLES = ['accounts', 'income_sources', 'baskets', 'categories', 'bills', 'rules', 'transactions', 'settings', 'goals', 'goal_moves', 'investments', 'inv_entries', 'debts', 'debt_payments', 'snapshots', 'challenges', 'carry'];
 

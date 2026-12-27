@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { addDays, daysBetween, daysLeft, periodFor, todayISO } from '../../src/engine/period';
+import { addDays, daysBetween, periodFor, todayISO } from '../../src/engine/period';
 
 test('periodFor', () => {
   expect(periodFor('2026-12-26', 25)).toEqual({ start: '2026-12-25', end: '2027-01-24' });
@@ -7,12 +7,6 @@ test('periodFor', () => {
   expect(periodFor('2027-02-28', 31)).toEqual({ start: '2027-02-28', end: '2027-03-30' });
   expect(periodFor('2027-02-27', 31)).toEqual({ start: '2027-01-31', end: '2027-02-27' });
   expect(periodFor('2027-01-05', 1)).toEqual({ start: '2027-01-01', end: '2027-01-31' });
-});
-
-test('daysLeft', () => {
-  expect(daysLeft('2026-12-24', { end: '2026-12-24' })).toBe(1);
-  expect(daysLeft('2026-12-25', { end: '2027-01-24' })).toBe(31);
-  expect(daysLeft('2026-12-30', { end: '2026-12-24' })).toBe(1);
 });
 
 test('date helpers', () => {

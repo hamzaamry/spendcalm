@@ -3,10 +3,7 @@ import { formatTND, parseAmount, parseBalance } from '../../src/engine/money';
 import { isValidDate } from '../../src/engine/period';
 
 test('formatTND', () => {
-  expect(formatTND(1234500)).toBe('1,234.500');
-  expect(formatTND(-3000)).toBe('−3.000');
-  expect(formatTND(0)).toBe('0.000');
-  expect(formatTND(1234500, { decimals: false })).toBe('1,234');
+  expect([13200, 13000, 1234500, 12345, 0, -3000, 50].map(formatTND)).toEqual(['13.2', '13', '1,234.5', '12.345', '0', '-3', '0.05']);
 });
 
 test('parseAmount', () => {

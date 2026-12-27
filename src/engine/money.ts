@@ -1,10 +1,9 @@
 import type { Millimes } from './types';
 
-export function formatTND(m: Millimes, opts: { decimals?: boolean } = {}): string {
-  const abs = Math.abs(m);
-  const whole = Math.floor(abs / 1000).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const frac = (opts.decimals ?? true) ? '.' + String(abs % 1000).padStart(3, '0') : '';
-  return (m < 0 ? '−' : '') + whole + frac;
+/** 13200 → "13.2": no zeros at the end. */
+export function formatTND(m: Millimes): string {
+  const abs = Math.abs(Math.round(m)), frac = String(abs % 1000).padStart(3, '0').replace(/0+$/, '');
+  return (m < 0 && abs ? '-' : '') + Math.floor(abs / 1000).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (frac && '.' + frac);
 }
 
 /** Millimes as editable text ("12.5"); empty for 0 so the placeholder shows. */
