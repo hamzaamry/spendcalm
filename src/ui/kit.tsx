@@ -423,7 +423,50 @@ export function Bar({
   );
 }
 const ACircle = Animated.createAnimatedComponent(Circle);
-const LEN = 2 * Math.PI * 45;
+/** A round track, filled from the top as far as `v` (0 to 1) says. */
+export function Arc({
+  v,
+  size,
+  r,
+  width,
+  c,
+  bg,
+  on,
+}: {
+  v: Animated.Value;
+  size: number;
+  r: number;
+  width: number;
+  c: string | Animated.AnimatedInterpolation<string>;
+  bg: string;
+  on: boolean; // false = only the track: a round end would still show a dot at 0
+}) {
+  const length = 2 * Math.PI * r;
+  const circle = { cx: size / 2, cy: size / 2, r, strokeWidth: width, fill: 'none' };
+  return (
+    <Svg
+      width={size}
+      height={size}
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}
+    >
+      <Circle {...circle} stroke={bg} />
+      {on && (
+        <ACircle
+          {...circle}
+          stroke={c}
+          strokeLinecap="round"
+          strokeDasharray={[length, length]}
+          strokeDashoffset={v.interpolate({
+            inputRange: [0, 1],
+            outputRange: [length, 0],
+            extrapolate: 'clamp',
+          })}
+        />
+      )}
+    </Svg>
+  );
+}
 export function Ring({
   p,
   size,
@@ -439,27 +482,7 @@ export function Ring({
   const v = useTween(to, { ms: 600, delay: 100 });
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg
-        viewBox="0 0 100 100"
-        width={size}
-        height={size}
-        style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}
-      >
-        <Circle cx={50} cy={50} r={45} stroke={C.ring} strokeWidth={9} fill="none" />
-        {to > 0 && (
-          <ACircle
-            cx={50}
-            cy={50}
-            r={45}
-            stroke={c}
-            strokeWidth={9}
-            strokeLinecap="round"
-            fill="none"
-            strokeDasharray={[LEN, LEN]}
-            strokeDashoffset={v.interpolate({ inputRange: [0, 1], outputRange: [LEN, 0] })}
-          />
-        )}
-      </Svg>
+      <Arc v={v} size={size} r={size * 0.45} width={size * 0.09} c={c} bg={C.ring} on={to > 0} />
       {children}
     </View>
   );

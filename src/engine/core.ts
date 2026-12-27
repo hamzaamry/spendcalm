@@ -66,8 +66,8 @@ export class Say extends Error {}
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 export const sum = <T>(xs: T[], f: (x: T) => number) => xs.reduce((s, x) => s + f(x), 0);
 const DT = 1000;
-const wholeUp = (m: Millimes) => Math.ceil(m / DT) * DT;
-const wholeDown = (m: Millimes) => Math.floor(m / DT) * DT;
+export const wholeUp = (m: Millimes) => Math.ceil(m / DT) * DT;
+export const wholeDown = (m: Millimes) => Math.floor(m / DT) * DT;
 export const weekday = (d: ISODate) => {
   const [y, m, dd] = d.split('-').map(Number);
   return new Date(y, m - 1, dd).getDay() || 7;
@@ -238,8 +238,9 @@ export class Money {
   left(f = this.free(), spent = this.spentToday()) {
     return Math.max(0, this.allow(f, spent) - spent);
   }
-  tomorrow() {
-    return Math.max(0, wholeDown(this.free() / Math.max(1, this.days() - 1)));
+  /** What each day after today gets. */
+  tomorrow(f = this.free()) {
+    return Math.max(0, wholeDown(f / Math.max(1, this.days() - 1)));
   }
   /** What a key points at. Savings outside a goal ('l') is only a number, so nothing. */
   private holder(k: string): Card | Job | Goal | Debt | undefined {

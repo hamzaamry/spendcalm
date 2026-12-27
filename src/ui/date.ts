@@ -26,7 +26,7 @@ export const dayName = (d: ISODate) => WEEK[weekday(d) - 1];
 export const short = (d: ISODate) => `${dd(d)} ${month(d)}`;
 /** "3 January" */
 export const long = (d: ISODate) => `${dd(d)} ${full(d)}`;
-/** "January", or "January 2028" when that is a year away or more */
+/** "January", or "January 2028" when that is about a year away or more: never the name of this month again */
 export const monthIn = (d: ISODate, now: ISODate) =>
   daysBetween(now, d) < 330 ? full(d) : `${full(d)} ${d.slice(0, 4)}`;
 /** "Jan 2027" */

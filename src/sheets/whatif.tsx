@@ -8,7 +8,6 @@ import {
   View,
   type GestureResponderEvent,
 } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
 import { Say } from '../engine/core';
 import { toInput } from '../engine/money';
 import { addDays } from '../engine/period';
@@ -17,8 +16,8 @@ import { dayAfter, outlook, whatIf, type Better, type Level, type Outlook } from
 import { tnd, useMoney } from '../state/Store';
 import { long, monthIn } from '../ui/date';
 import { useUi } from '../ui/Host';
-import { Cta, Line, Mute, PriceInput, Txt } from '../ui/kit';
-import { EASE, ms, OUT, reduced } from '../ui/motion';
+import { Arc, Cta, Line, Mute, PriceInput, Txt } from '../ui/kit';
+import { EASE, ms, reduced, useTween } from '../ui/motion';
 import { C, FONT } from '../ui/theme';
 import { Body, typed } from './form';
 import { Kinds } from './pay';
@@ -151,10 +150,7 @@ export function WhatIf({ arg }: { arg?: { amt?: string } }) {
 
 /** Slides in when it appears. */
 function Pop({ children }: { children: ReactNode }) {
-  const v = useAnimatedValue(0);
-  useEffect(() => {
-    Animated.timing(v, { toValue: 1, duration: ms(320), easing: OUT, useNativeDriver: true }).start();
-  }, [v]);
+  const v = useTween(1, { ms: 320, native: true });
   return (
     <Animated.View
       style={{
@@ -178,8 +174,6 @@ type Tone = ReturnType<typeof useTone>;
 
 const SIZE = 226;
 const R = 96;
-const ROUND = 2 * Math.PI * R;
-const ACircle = Animated.createAnimatedComponent(Circle);
 const angle = (x: number, y: number) => Math.atan2(x - SIZE / 2, SIZE / 2 - y); // 0 at the top
 /** How far one step of the ring goes, in TND: about 80 steps around. */
 const stepFor = (can: Millimes) => [1, 5, 10, 20, 50].find((s) => can / 1000 / s <= 90) ?? 100;
@@ -235,33 +229,14 @@ function Dial({
       onResponderGrant={({ nativeEvent: { locationX, locationY } }) => {
         Keyboard.dismiss();
         held.current = { angle: angle(locationX, locationY), share };
+        return true; // keeps the sheet from scrolling while the ring turns
       }}
       onResponderMove={turn}
       onResponderRelease={drop}
       onResponderTerminate={drop}
       style={{ width: SIZE, height: SIZE, alignSelf: 'center', marginTop: 16 }}
     >
-      <Svg
-        width={SIZE}
-        height={SIZE}
-        pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}
-      >
-        <Circle cx={SIZE / 2} cy={SIZE / 2} r={R} stroke={C.s2} strokeWidth={14} fill="none" />
-        {price > 0 && (
-          <ACircle
-            cx={SIZE / 2}
-            cy={SIZE / 2}
-            r={R}
-            stroke={tone}
-            strokeWidth={14}
-            strokeLinecap="round"
-            fill="none"
-            strokeDasharray={[ROUND, ROUND]}
-            strokeDashoffset={p.interpolate({ inputRange: [0, 1], outputRange: [ROUND, 0] })}
-          />
-        )}
-      </Svg>
+      <Arc v={v} size={SIZE} r={R} width={14} c={tone} bg={C.s2} on={price > 0} />
       <Animated.View
         pointerEvents="none"
         style={[

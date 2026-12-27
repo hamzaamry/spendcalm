@@ -113,3 +113,33 @@ test('the last day, no money and a late salary', () => {
   expect(outlook(none).can).toBe(0);
   expect(ask(none, 5).level).toBe('no');
 });
+
+test('nothing a day is never enough', () => {
+  const m = demo();
+  m.card('1')!.bal -= m.free() - m.foodOnly() - K(15); // 15TND for 22 days
+  expect(ask(m, 10)).toMatchObject({ level: 'hurt', day: 0 });
+  const none = demo();
+  none.card('1')!.bal = 0;
+  expect(ask(none, 57).better?.kind).not.toBe('wait'); // it would leave 0 a day next month
+});
+
+test('a goal that is already late gets no new date', () => {
+  const m = demo();
+  m.s.goals[0].by = '2026-10-01';
+  expect(ask(m, 400).better).toEqual({ kind: 'savings', goal: 'Car', left: K(1000) });
+});
+
+test('saving up: same amount in the goal when the salary is late, and only with a savings card', () => {
+  const m = demo();
+  m.s.payDay = 30;
+  m.s.end = '2027-01-29';
+  m.roll('2027-02-02'); // due since 30 January
+  const b = ask(m, 1200).better;
+  if (b?.kind !== 'up') throw new Error();
+  m.saveGoal({ name: 'Phone', amt: K(1200), mon: b.mon });
+  expect(m.per(m.s.goals[m.s.goals.length - 1])).toBe(b.per);
+  const bare = demo();
+  bare.s.cards = bare.s.cards.filter((c) => c.type !== 'save');
+  bare.s.goals = [];
+  expect(ask(bare, 1200).better).toBeNull();
+});
