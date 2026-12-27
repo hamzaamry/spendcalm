@@ -3,12 +3,12 @@ import { TextInput, View } from 'react-native';
 import type { Card, Job, Money, PaydayForm } from '../engine/core';
 import { Say } from '../engine/core';
 import { parseBalance, toInput } from '../engine/money';
-import { daysBetween } from '../engine/period';
+import { daysBetween, monthsBetween } from '../engine/period';
 import { tnd, useMoney } from '../state/Store';
-import { nth, short, WD } from '../ui/date';
+import { nth, plural, short, WD } from '../ui/date';
 import { Amount, Chip, Chips, Field, H, Label, Line, Mute, Row, Tap, Txt } from '../ui/kit';
 import { C, CARD_NAMES, CARDS, FONT } from '../ui/theme';
-import { Body, change, Save, soft, typed, useTry } from './form';
+import { Body, change, freeChange, Save, soft, typed, useTry } from './form';
 import { Gone } from './pay';
 
 export function BasketForm({ arg }: { arg?: string }) {
@@ -18,7 +18,7 @@ export function BasketForm({ arg }: { arg?: string }) {
   const go = (n: Money) => n.saveBasket({ id: o?.id, name: f.name, amt: typed(f.amt) });
   const n = useTry(m, (x) => x.saveBasket({ id: o?.id, name: f.name.trim() || 'x', amt: typed(f.amt) }), f);
   if (arg && !o) return <Gone />;
-  const free = n ? change('Free this month', m.free(), n.free()) : '';
+  const free = freeChange(m, n);
   return (
     <Body
       foot={
@@ -87,11 +87,12 @@ export function JobForm({ arg }: { arg?: string }) {
   const tell = () => {
     if (!n) return '';
     const j = o ? n.job(o.id)! : n.s.jobs[n.s.jobs.length - 1];
-    const free = change('Free this month', m.free(), n.free());
+    const free = freeChange(m, n);
     if (j.kind === 'pot') return free;
-    const k = n.occ(j, n.fresh, n.s.end);
+    const times = n.occ(j, n.fresh, n.s.end);
+    if (times) return `${plural(times, 'time')} before the ${nth(m.s.payDay)}. ${free}`.trim();
     const next = n.next(j);
-    return `${k ? `${k} ${k > 1 ? 'times' : 'time'} before the ${nth(m.s.payDay)}.` : `Starts ${next ? short(next) : 'next month'}.`} ${free}`.trim();
+    return `Starts ${next ? short(next) : 'next month'}. ${free}`.trim();
   };
   return (
     <Body
@@ -201,13 +202,10 @@ export function JobForm({ arg }: { arg?: string }) {
 export function GoalForm({ arg }: { arg?: string }) {
   const m = useMoney();
   const g = arg ? m.goal(arg) : undefined;
-  const left = g?.by
-    ? (+g.by.slice(0, 4) - +m.s.date.slice(0, 4)) * 12 + +g.by.slice(5, 7) - +m.s.date.slice(5, 7)
-    : 0;
   const [f, setF] = useState({
     name: g?.name ?? '',
     amt: toInput(g?.target),
-    mon: g?.by ? String(Math.max(1, left)) : '',
+    mon: g?.by ? String(Math.max(1, monthsBetween(m.s.date, g.by))) : '',
   });
   const set = (x: Partial<typeof f>) => setF((y) => ({ ...y, ...x }));
   const go = (n: Money) =>
@@ -384,6 +382,77 @@ export function SalaryForm() {
 }
 
 const STEP = 10_000;
+const StepButton = ({ sign, label, onPress }: { sign: '−' | '+'; label: string; onPress: () => void }) => (
+  <Tap
+    onPress={onPress}
+    hitSlop={5}
+    accessibilityLabel={label}
+    style={{
+      width: 34,
+      height: 34,
+      borderRadius: 34,
+      backgroundColor: C.s3,
+      alignItems: 'center',
+      justifyContent: 'center',
+    }}
+  >
+    <Txt w={700} s={16} maxFontSizeMultiplier={1.1}>
+      {sign}
+    </Txt>
+  </Tap>
+);
+/** An amount to type, or to change by 10TND. */
+function Stepper({
+  title,
+  sub,
+  value,
+  onType,
+  onAdd,
+}: {
+  title: string;
+  sub: string;
+  value: string;
+  onType: (text: string) => void;
+  onAdd: (by: number) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Row
+      title={title}
+      sub={sub}
+      right={
+        <Line style={{ gap: 4 }}>
+          <StepButton sign="−" label={`Less, ${title}`} onPress={() => onAdd(-STEP)} />
+          <TextInput
+            accessibilityLabel={`${title}, in TND`}
+            value={value}
+            onChangeText={onType}
+            keyboardType="decimal-pad"
+            placeholder="0"
+            placeholderTextColor={C.dim}
+            // Android selects the text once more at the next layout, which comes after the first digit:
+            // typing 215 gave 15. Turning it off once focused leaves only the first selection.
+            selectTextOnFocus={!focused}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            selectionColor={C.ac}
+            maxFontSizeMultiplier={1.3}
+            style={{
+              color: C.ink,
+              fontFamily: FONT[600],
+              fontSize: 15,
+              minWidth: 58,
+              textAlign: 'center',
+              paddingVertical: 6,
+              paddingHorizontal: 2,
+            }}
+          />
+          <StepButton sign="+" label={`More, ${title}`} onPress={() => onAdd(STEP)} />
+        </Line>
+      }
+    />
+  );
+}
 /** My salary, split before I start spending it. */
 export function Payday() {
   const m = useMoney();
@@ -407,62 +476,12 @@ export function Payday() {
   const left = m.paydayLeft(read(soft));
   const days = daysBetween(m.s.date, m.pdEnd()) + 1;
   const carry = m.carry();
-  const a = Math.max(0, Math.floor(left / days / 1000) * 1000);
-  const step = (k: string, title: string, sub: string) => {
-    const add = (d: number) => setF((x) => ({ ...x, [k]: toInput(Math.max(0, soft(x[k]) + d)) }));
-    const b = (d: number, l: string) => (
-      <Tap
-        onPress={() => add(d)}
-        hitSlop={5}
-        accessibilityLabel={`${l}, ${title}`}
-        style={{
-          width: 34,
-          height: 34,
-          borderRadius: 34,
-          backgroundColor: C.s3,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Txt w={700} s={16} maxFontSizeMultiplier={1.1}>
-          {d < 0 ? '−' : '+'}
-        </Txt>
-      </Tap>
-    );
-    return (
-      <Row
-        key={k}
-        title={title}
-        sub={sub}
-        right={
-          <Line style={{ gap: 4 }}>
-            {b(-STEP, 'Less')}
-            <TextInput
-              accessibilityLabel={`${title}, in TND`}
-              value={f[k]}
-              onChangeText={(t) => setF((x) => ({ ...x, [k]: t }))}
-              keyboardType="decimal-pad"
-              placeholder="0"
-              placeholderTextColor={C.dim}
-              selectTextOnFocus
-              selectionColor={C.ac}
-              maxFontSizeMultiplier={1.3}
-              style={{
-                color: C.ink,
-                fontFamily: FONT[600],
-                fontSize: 15,
-                minWidth: 58,
-                textAlign: 'center',
-                paddingVertical: 6,
-                paddingHorizontal: 2,
-              }}
-            />
-            {b(STEP, 'More')}
-          </Line>
-        }
-      />
-    );
-  };
+  const perDay = Math.max(0, Math.floor(left / days / 1000) * 1000);
+  const stepper = (key: string) => ({
+    value: f[key],
+    onType: (text: string) => setF((x) => ({ ...x, [key]: text })),
+    onAdd: (by: number) => setF((x) => ({ ...x, [key]: toInput(Math.max(0, soft(x[key]) + by)) })),
+  });
   return (
     <Body foot={<Save label="Looks good" go={(n) => n.payday(read(typed))} />}>
       <H>Salary arrived</H>
@@ -481,10 +500,19 @@ export function Payday() {
         />
       )}
       <Row title="Automatic" sub="what you added in Plan" right={tnd(m.nextJobs())} />
-      {goals.map((g) => step(g.id, g.name, g.by ? 'to be ready on time' : 'savings'))}
-      {baskets.map((j) => step(j.id, j.name, 'basket'))}
-      {!baskets.length && step('fun', 'Fun basket', 'just for you')}
-      <Row title="Free to use" sub={`${tnd(a)} a day`} right={tnd(left)} rc={left < 0 ? C.or : C.gr} />
+      {goals.map((g) => (
+        <Stepper
+          key={g.id}
+          title={g.name}
+          sub={g.by ? 'to be ready on time' : 'savings'}
+          {...stepper(g.id)}
+        />
+      ))}
+      {baskets.map((j) => (
+        <Stepper key={j.id} title={j.name} sub="basket" {...stepper(j.id)} />
+      ))}
+      {!baskets.length && <Stepper title="Fun basket" sub="just for you" {...stepper('fun')} />}
+      <Row title="Free to use" sub={`${tnd(perDay)} a day`} right={tnd(left)} rc={left < 0 ? C.or : C.gr} />
     </Body>
   );
 }

@@ -250,6 +250,44 @@ function One({
   );
 }
 
+/** A printed value that is copied when I tap it. `spoken`: how a screen reader says it. */
+function Copyable({
+  name,
+  value,
+  spoken = value,
+  ink = '#fff',
+  style,
+  children,
+}: {
+  name: string;
+  value: string;
+  spoken?: string;
+  ink?: string;
+  style: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const { say } = useStore();
+  const copy = async () => {
+    try {
+      await copySecret(value);
+      say(`${name} copied.`);
+    } catch (e) {
+      say(failed(e));
+    }
+  };
+  return (
+    <Tap
+      flat
+      onPress={copy}
+      accessibilityLabel={`Copy the ${name.toLowerCase()}, ${spoken}`}
+      style={[{ flexDirection: 'row', alignItems: 'center', gap: 10 }, style]}
+    >
+      {children}
+      <Icon name="copy" size={17} c={ink} />
+    </Tap>
+  );
+}
+
 /** The other side: what a website asks for. Tap a value to copy it. */
 function Back({
   c,
@@ -267,32 +305,6 @@ function Back({
   usePreventScreenCapture('card');
   useAway(hide);
   useFocusEffect(useCallback(() => hide, [hide])); // another page: turned back
-  const { say } = useStore();
-  const copy = (
-    name: string,
-    text: string,
-    value: string,
-    style: StyleProp<ViewStyle>,
-    ink: string,
-    children: ReactNode,
-  ) => (
-    <Tap
-      flat
-      onPress={async () => {
-        try {
-          await copySecret(value);
-          say(`${name} copied.`);
-        } catch (e) {
-          say(failed(e));
-        }
-      }}
-      accessibilityLabel={`Copy the ${name.toLowerCase()}, ${text}`}
-      style={[{ flexDirection: 'row', alignItems: 'center', gap: 10 }, style]}
-    >
-      {children}
-      <Icon name="copy" size={17} c={ink} />
-    </Tap>
-  );
   return (
     <Plastic col={c.col} type={c.type} style={{ height: H }}>
       <View style={{ height: H * 0.18, marginTop: H * 0.08, backgroundColor: '#17161a' }} />
@@ -311,26 +323,26 @@ function Back({
           </Svg>
         </View>
         {d.cvc ? (
-          copy(
-            'Security code',
-            d.cvc,
-            d.cvc,
-            { backgroundColor: '#fff', paddingHorizontal: 13 },
-            '#4a4850',
+          <Copyable
+            name="Security code"
+            value={d.cvc}
+            ink="#4a4850"
+            style={{ backgroundColor: '#fff', paddingHorizontal: 13 }}
+          >
             <Txt w={700} s={17} c={C.dark} maxFontSizeMultiplier={1.1} style={{ letterSpacing: 1.5 }}>
               {d.cvc}
-            </Txt>,
-          )
+            </Txt>
+          </Copyable>
         ) : (
           <View style={{ width: 64, backgroundColor: '#fff' }} />
         )}
       </View>
-      {copy(
-        'Card number',
-        groups(d.num),
-        d.num,
-        { height: 44, marginTop: H * 0.035, marginHorizontal: PAD },
-        '#fff',
+      <Copyable
+        name="Card number"
+        value={d.num}
+        spoken={groups(d.num)}
+        style={{ height: 44, marginTop: H * 0.035, marginHorizontal: PAD }}
+      >
         <Txt
           w={600}
           s={22}
@@ -341,31 +353,18 @@ function Back({
           style={[PRINT, { flexShrink: 1, letterSpacing: 1.2 }]}
         >
           {groups(d.num)}
-        </Txt>,
-      )}
+        </Txt>
+      </Copyable>
       <Line style={{ position: 'absolute', left: PAD, right: PAD, bottom: 9, height: 44 }}>
         {d.exp ? (
-          copy(
-            'Expiry date',
-            d.exp,
-            d.exp,
-            { height: 44 },
-            '#fff',
-            <>
-              <Txt s={11.5} c={SOFT} maxFontSizeMultiplier={1.1}>
-                Valid until
-              </Txt>
-              <Txt
-                w={600}
-                s={17}
-                c="#fff"
-                maxFontSizeMultiplier={1.1}
-                style={[PRINT, { letterSpacing: 0.8 }]}
-              >
-                {d.exp}
-              </Txt>
-            </>,
-          )
+          <Copyable name="Expiry date" value={d.exp} style={{ height: 44 }}>
+            <Txt s={11.5} c={SOFT} maxFontSizeMultiplier={1.1}>
+              Valid until
+            </Txt>
+            <Txt w={600} s={17} c="#fff" maxFontSizeMultiplier={1.1} style={[PRINT, { letterSpacing: 0.8 }]}>
+              {d.exp}
+            </Txt>
+          </Copyable>
         ) : (
           <View />
         )}

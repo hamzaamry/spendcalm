@@ -1,4 +1,4 @@
-import { addDays, dayInMonth, daysBetween } from './period';
+import { addDays, daysBetween, inMonth, monthsBetween } from './period';
 import type { ISODate, Millimes } from './types';
 
 /** Where money sits: c = card, p = basket or pot, g = goal, l = savings not in a goal, d = what's left of a debt. */
@@ -72,8 +72,6 @@ export const weekday = (d: ISODate) => {
   const [y, m, dd] = d.split('-').map(Number);
   return new Date(y, m - 1, dd).getDay() || 7;
 };
-const inMonth = (d: ISODate, plus: number, dd: number) =>
-  dayInMonth(+d.slice(0, 4), +d.slice(5, 7) + plus, dd);
 const kid = (k: string) => k.slice(2);
 
 export const DEFAULT_CATS = ['Groceries', 'Going out', 'Transport', 'Clothes', 'Health', 'Bill', 'Other'];
@@ -112,6 +110,18 @@ export type PaydayForm = {
   fun: Millimes;
 };
 
+/** Entries from day `d` on. The list is newest first, so older ones are never looked at. */
+export function since(tx: Tx[], d: ISODate) {
+  let from = 0;
+  let to = tx.length;
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if (tx[middle].d >= d) from = middle + 1;
+    else to = middle;
+  }
+  return tx.slice(0, from);
+}
+
 /** All money rules. Reading never changes `s`; actions change it, so call them on a `copy()`. */
 export class Money {
   constructor(readonly s: State) {}
@@ -136,8 +146,14 @@ export class Money {
     if (j.kind !== 'out' || (j.skip && d <= j.skip)) return false;
     return j.freq === 'week' ? !!j.days?.includes(weekday(d)) : d === inMonth(d, 0, j.day ?? 1);
   }
+  /** How many times `j` is paid from `a` to `b`. */
   occ(j: Job, a: ISODate, b: ISODate) {
     let n = 0;
+    if (j.kind === 'out' && j.freq !== 'week') {
+      for (let i = 0, d = inMonth(a, 0, j.day); d <= b; d = inMonth(a, ++i, j.day))
+        if (d >= a && this.hit(j, d)) n++;
+      return n;
+    }
     for (let d = a; d <= b; d = addDays(d, 1)) if (this.hit(j, d)) n++;
     return n;
   }
@@ -195,10 +211,14 @@ export class Money {
   days() {
     return Math.max(1, daysBetween(this.s.date, this.s.end) + 1);
   }
+  /** Time to ask if the salary arrived. */
+  get salaryNear() {
+    return this.s.due || (this.s.salary > 0 && this.days() <= 3);
+  }
   /** What a day took from the daily number: no baskets, no automatic payments. */
   spentOn(d: ISODate) {
     return sum(
-      this.s.tx.filter(
+      since(this.s.tx, d).filter(
         (t) => t.k === 'pay' && !t.job && !t.fix && t.d === d && t.src[0] === 'c' && this.card(kid(t.src)),
       ),
       (t) =>
@@ -221,31 +241,37 @@ export class Money {
   tomorrow() {
     return Math.max(0, wholeDown(this.free() / Math.max(1, this.days() - 1)));
   }
-  nm(k: string): string | undefined {
-    if (k[0] === 'l') return 'Savings';
+  /** What a key points at. Savings outside a goal ('l') is only a number, so nothing. */
+  private holder(k: string): Card | Job | Goal | Debt | undefined {
     const id = kid(k);
-    return (
-      (k[0] === 'c'
-        ? this.card(id)
-        : k[0] === 'p'
-          ? this.job(id)
-          : k[0] === 'g'
-            ? this.goal(id)
-            : this.debt(id)
-      )?.name ?? this.s.gone[k]
-    );
+    switch (k[0]) {
+      case 'c':
+        return this.card(id);
+      case 'p':
+        return this.job(id);
+      case 'g':
+        return this.goal(id);
+      case 'd':
+        return this.debt(id);
+    }
+  }
+  nm(k: string): string | undefined {
+    return k[0] === 'l' ? 'Savings' : (this.holder(k)?.name ?? this.s.gone[k]);
   }
   avail(k: Key): Millimes {
     const id = kid(k);
-    if (k[0] === 'c') {
-      const c = this.card(id);
-      return c ? this.cBal(c) : 0;
+    switch (k[0]) {
+      case 'c': {
+        const card = this.card(id);
+        return card ? this.cBal(card) : 0;
+      }
+      case 'p':
+        return this.job(id)?.held ?? 0;
+      case 'g':
+        return this.goal(id)?.saved ?? 0;
+      default:
+        return this.s.loose;
     }
-    return k[0] === 'p'
-      ? (this.job(id)?.held ?? 0)
-      : k[0] === 'g'
-        ? (this.goal(id)?.saved ?? 0)
-        : this.s.loose;
   }
   /** The most a payment can take from there. */
   room(k: Key): Millimes {
@@ -256,11 +282,8 @@ export class Money {
   /** What a goal needs each month to be ready on time. */
   per(g: Goal) {
     if (!g.by) return 0;
-    const m = Math.max(
-      1,
-      (+g.by.slice(0, 4) - +this.s.date.slice(0, 4)) * 12 + +g.by.slice(5, 7) - +this.s.date.slice(5, 7),
-    );
-    return wholeUp(Math.max(0, g.target - g.saved) / m);
+    const months = Math.max(1, monthsBetween(this.s.date, g.by));
+    return wholeUp(Math.max(0, g.target - g.saved) / months);
   }
   /** What I pay most often, with the amount and card of the last time. */
   usual(): Tx[] {
@@ -277,10 +300,7 @@ export class Money {
       .map((x) => x.t);
   }
   private live(k: Key) {
-    return (
-      k[0] === 'l' ||
-      !!(k[0] === 'c' ? this.card(kid(k)) : k[0] === 'p' ? this.job(kid(k)) : this.goal(kid(k)))
-    );
+    return k[0] === 'l' || (k[0] !== 'd' && !!this.holder(k));
   }
 
   // ---------- moving money
@@ -392,19 +412,25 @@ export class Money {
     const j = f.what.startsWith('b:') ? this.job(kid(f.what)) : undefined;
     this.need(j || (f.what && !f.what.startsWith('b:')), 'Pick what it was for.');
     const mv = this.payMv(f);
+    // an edited payment stays the same entry
+    const kept: Partial<Tx> = o
+      ? {
+          id: o.id,
+          note: o.note,
+          auto: o.auto,
+          job: o.job,
+          fix: o.fix,
+          jid: o.jid,
+          skip: o.skip, // '' means it had skipped nothing
+        }
+      : {};
     const cs = mv.filter((m) => m[0][0] === 'c');
     this.rec(j ? j.name : f.what, f.amt, 'pay', mv, {
       src: f.from,
       d: f.d ?? this.s.date,
-      ...(o && { id: o.id }),
       ...(cs.length > 1 && { sub: cs.map((m) => this.nm(m[0])).join(' + ') }),
       ...(j && { bk: j.id }),
-      ...(o?.note && { note: o.note }),
-      ...(o?.auto && { auto: true }),
-      ...(o?.job && { job: true }),
-      ...(o?.fix && { fix: true }),
-      ...(o?.jid && { jid: o.jid }),
-      ...(o?.skip && { skip: o.skip }),
+      ...kept,
     });
     return j && mv[0][0][0] === 'p' ? `${j.name}: ${T(j.held)} left.` : 'Saved.';
   }
@@ -443,14 +469,11 @@ export class Money {
     }
     const d: Debt = { id: newId(), dir: f.dir, name, total: f.amt, left: f.amt };
     this.s.debts.push(d);
-    if (f.from)
-      this.rec(
-        (owe ? 'Borrowed from ' : 'Lent to ') + name,
-        f.amt,
-        owe ? 'in' : 'debt',
-        owe ? this.inn(f.from, f.amt) : this.split(f.from, f.amt),
-        { src: f.from, nd: d.id },
-      );
+    if (f.from) {
+      const link = { src: f.from, nd: d.id };
+      if (owe) this.rec(`Borrowed from ${name}`, f.amt, 'in', this.inn(f.from, f.amt), link);
+      else this.rec(`Lent to ${name}`, f.amt, 'debt', this.split(f.from, f.amt), link);
+    }
     return 'Saved.';
   }
   settle(f: { id: string; amt: Millimes; from: Key }, T: Fmt) {
@@ -623,12 +646,10 @@ export class Money {
       this.need(!d || d.left === d.total, 'This debt has repayments. Delete those first.');
       this.s.debts = this.s.debts.filter((x) => x !== d);
     }
-    const low = this.s.goals.filter((g) => g.saved < 0).length + (this.s.loose < 0 ? 1 : 0);
+    const belowZero = () => [...this.s.goals.map((g) => g.saved), this.s.loose].filter((v) => v < 0).length;
+    const before = belowZero();
     this.revert(t);
-    this.need(
-      this.s.goals.filter((g) => g.saved < 0).length + (this.s.loose < 0 ? 1 : 0) <= low,
-      'That money already left Savings. Put it back first.',
-    );
+    this.need(belowZero() <= before, 'That money already left Savings. Put it back first.');
     if (t.skip !== undefined && t.jid) {
       const j = this.job(t.jid);
       if (j) j.skip = t.skip || undefined;
@@ -653,6 +674,12 @@ export class Money {
     return n ? 'Fixed.' : 'Everything matches.';
   }
 
+  /** The sections of a page, in my order. One that is hidden now keeps its place. */
+  order(page: string, keys: string[]) {
+    this.s.ord[page] = merge(keys, this.s.ord[page] ?? []);
+    return '';
+  }
+
   // ---------- payday
   /** Salary a few days early starts the next month now. Any other time it belongs to the month in progress. */
   get early() {
@@ -666,7 +693,8 @@ export class Money {
   }
   /** Pots are filled once a month: not again when the salary is logged late in a month that already has them. */
   private potAdd(j: Job) {
-    return !this.s.due && !this.early ? 0 : j.limit ? Math.max(0, Math.min(j.amt, j.limit - j.held)) : j.amt;
+    if (!this.s.due && !this.early) return 0;
+    return j.limit ? Math.max(0, Math.min(j.amt, j.limit - j.held)) : j.amt;
   }
   /** Automatic money the new month needs. */
   nextJobs() {

@@ -4,7 +4,7 @@ import { Animated, BackHandler, ScrollView, useAnimatedValue, View } from 'react
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { sum } from '../src/engine/core';
 import { useMoney, useStore } from '../src/state/Store';
-import { nth } from '../src/ui/date';
+import { nth, plural } from '../src/ui/date';
 import { useUi } from '../src/ui/Host';
 import { Add, Chip, Cta, Dot, Empty, Line, Mute, Num, Quiet, Row, Txt, useFmt } from '../src/ui/kit';
 import { Baskets, JobRows } from '../src/ui/money';
@@ -161,9 +161,7 @@ export default function Setup() {
     <View key={5} style={{ alignItems: 'center', paddingTop: 120 }}>
       <Mute>You can spend</Mute>
       <Num v={m.allow()} s={54} />
-      <Txt style={{ marginTop: 4 }}>
-        a day for {m.days()} {m.days() === 1 ? 'day' : 'days'}
-      </Txt>
+      <Txt style={{ marginTop: 4 }}>a day for {plural(m.days(), 'day')}</Txt>
       <Mute style={{ textAlign: 'center', marginTop: 14 }}>
         {T(on)} on your cards{kept > 0 ? `, ${T(kept)} for bills and baskets` : ''}.
       </Mute>

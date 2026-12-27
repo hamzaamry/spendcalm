@@ -50,11 +50,11 @@ test('savings of past months are worked back from the entries', () => {
   const m = demo();
   m.transfer({ amt: K(50), from: 'c:1', to: 'g:21' }, T);
   expect([savedAt(m, '2027-01-02'), savedAt(m, m.s.date)].map((x) => x / 1000)).toEqual([2300, 2350]);
-  expect(months(m).map((x) => x.s / 1000)).toEqual([2300, 2350]);
+  expect(months(m).map((x) => x.saved / 1000)).toEqual([2300, 2350]);
   expect(forecast(m).pace / 1000).toBe(50);
   const d = demo();
   d.payday(d.paydaySuggestion());
-  expect(months(d).at(-1)!.i / 1000).toBe(2000); // borrowed or repaid money would not count
+  expect(months(d).at(-1)!.income / 1000).toBe(2000); // borrowed or repaid money would not count
 });
 
 test('an empty app has nothing to show, and nothing crashes', () => {

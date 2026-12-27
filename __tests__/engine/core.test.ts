@@ -336,3 +336,39 @@ test('money can move out of a basket and into one, and nothing gets lost', () =>
   for (const t of [...m.s.tx].slice(0, 3)) m.delTx(t.id);
   expect([m.job('14')!.held / 1000, all(), m.free()]).toEqual([65, total, free]);
 });
+
+test('a bill paid early, edited and then deleted is due again', () => {
+  const m = demo();
+  const free = m.free();
+  const due = m.next(m.job('11')!);
+  m.payNow('11');
+  const t = m.s.tx[0];
+  m.pay({ id: t.id, amt: K(480), what: t.w, from: t.src, d: t.d }, T);
+  m.delTx(t.id);
+  expect([m.next(m.job('11')!), m.free()]).toEqual([due, free]);
+});
+
+test('a hidden section keeps its place when I move the others', () => {
+  const m = demo();
+  m.s.ord.home = ['cards', 'attention', 'bills', 'last'];
+  m.order('home', ['cards', 'last', 'bills']);
+  expect(m.s.ord.home).toEqual(['cards', 'attention', 'last', 'bills']);
+});
+
+test('monthly payments are counted the same way as day by day', () => {
+  const m = demo();
+  for (const day of [1, 28, 30, 31])
+    for (const skip of [undefined, '2027-02-10', '2027-03-31']) {
+      const j = { ...m.job('11')!, day, skip };
+      for (const [a, b] of [
+        ['2027-01-03', '2027-01-24'],
+        ['2027-01-31', '2027-04-30'],
+        ['2027-02-28', '2027-02-28'],
+        ['2027-05-02', '2027-05-01'],
+      ]) {
+        let n = 0;
+        for (let d = a; d <= b; d = addDays(d, 1)) if (m.hit(j, d)) n++;
+        expect(m.occ(j, a, b)).toBe(n);
+      }
+    }
+});

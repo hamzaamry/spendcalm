@@ -27,5 +27,8 @@ export const short = (d: ISODate) => `${dd(d)} ${month(d)}`;
 export const long = (d: ISODate) => `${dd(d)} ${full(d)}`;
 /** "Jan 2027" */
 export const monthYear = (d: ISODate) => `${month(d)} ${d.slice(0, 4)}`;
+/** "1 day", "2 days" */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** "25th" */
 export const nth = (n: number) =>
   n + (n % 100 > 10 && n % 100 < 14 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'));

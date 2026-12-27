@@ -53,7 +53,7 @@ function useStoreState() {
   const after = useCallback(async () => {
     const s = await store.getSettings(db);
     const n = cur.current;
-    setSettings(s);
+    setSettings((old) => (JSON.stringify(old) === JSON.stringify(s) ? old : s)); // the same object draws nothing again
     if (!n || s.onboarded !== '1') return;
     autoBackup(db)
       .catch((e) => {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Say, type Key, type Money, type PayForm } from '../engine/core';
 import { parseBalance, toInput } from '../engine/money';
@@ -8,10 +8,11 @@ import { short } from '../ui/date';
 import { useUi } from '../ui/Host';
 import { Amount, Chip, Chips, Field, H, Label, Mute, Quiet, Seg, type Option } from '../ui/kit';
 import { C } from '../ui/theme';
-import { Body, change, firstCard, places, Save, soft, split, typed, useTry } from './form';
+import { Body, firstCard, freeChange, places, Save, soft, split, typed, useTry } from './form';
 
+type Kind = 'pay' | 'in' | 'move';
 /** Paid, received or moved: the amount stays when I switch. */
-const Kinds = ({ value, amt }: { value: string; amt: string }) => {
+const Kinds = ({ value, amt }: { value: Kind; amt: string }) => {
   const ui = useUi();
   return (
     <Seg
@@ -22,7 +23,7 @@ const Kinds = ({ value, amt }: { value: string; amt: string }) => {
         ['in', 'I received'],
         ['move', 'Move'],
       ]}
-      onChange={(k) => k !== value && ui.open(k, { amt })}
+      onChange={(k) => k !== value && ui.open(k as Kind, { amt })}
     />
   );
 };
@@ -53,26 +54,33 @@ export function Pay({ arg }: { arg?: { id?: string; amt?: string } }) {
   const set = (x: Partial<typeof f>) => setF((o) => ({ ...o, ...x }));
   const basket = f.what.startsWith('b:');
   const j = basket ? m.job(f.what.slice(2)) : undefined;
-  const usual = t ? [] : m.usual();
+  const usual = useMemo(() => (t ? [] : m.usual()), [m, t]); // reads every entry: not on each key I type
   const form = (): PayForm => ({ id: t?.id, amt: typed(f.amt), what: f.what, from: f.from, d: f.d });
   const go = (n: Money) => n.pay(form(), tnd);
   const n = useTry(m, go, f);
   const a = soft(f.amt);
   const tell = () => {
     if (!n || !a || t) return '';
-    const mv = m.payMv({ amt: a, what: f.what, from: f.from, d: f.d });
-    const took = -(mv.find((x) => x[0][0] === 'p')?.[1] ?? 0);
-    const before = split(m, mv);
-    const free = change('Free this month', m.free(), n.free());
-    if (j)
-      return `${before}${j.name}: ${tnd(j.held)} → ${tnd(n.job(j.id)!.held)}. ${a > took ? `The other ${tnd(a - took)} comes from your free money.` : `Your ${tnd(m.left())} for today stays the same.`}`;
-    if (f.from[0] === 'c')
-      return (
-        before +
-        (f.d === today && m.left() !== n.left() ? `Today: ${tnd(m.left())} → ${tnd(n.left())}. ` : '') +
-        free
-      );
-    return `${m.nm(f.from)}: ${tnd(m.avail(f.from))} → ${tnd(n.avail(f.from))}. ${free ? `The other ${tnd(m.free() - n.free())} comes from your free money.` : 'Your free money stays the same.'}`;
+    const moves = m.payMv({ amt: a, what: f.what, from: f.from, d: f.d });
+    const cards = split(m, moves); // empty unless two cards pay
+    const free = freeChange(m, n);
+    if (j) {
+      const fromBasket = -(moves.find(([k]) => k[0] === 'p')?.[1] ?? 0);
+      const rest =
+        a > fromBasket
+          ? `The other ${tnd(a - fromBasket)} comes from your free money.`
+          : `Your ${tnd(m.left())} for today stays the same.`;
+      return `${cards}${j.name}: ${tnd(j.held)} → ${tnd(n.job(j.id)!.held)}. ${rest}`;
+    }
+    if (f.from[0] === 'c') {
+      const changesToday = f.d === today && m.left() !== n.left();
+      const daily = changesToday ? `Today: ${tnd(m.left())} → ${tnd(n.left())}. ` : '';
+      return cards + daily + free;
+    }
+    const rest = free
+      ? `The other ${tnd(m.free() - n.free())} comes from your free money.`
+      : 'Your free money stays the same.';
+    return `${m.nm(f.from)}: ${tnd(m.avail(f.from))} → ${tnd(n.avail(f.from))}. ${rest}`;
   };
   const days = [...new Set([...Array.from({ length: more ? 21 : 3 }, (_, i) => addDays(today, -i)), f.d])];
   return (
@@ -156,7 +164,7 @@ export function Receive({ arg }: { arg?: { amt?: string } }) {
     set({ what, ...(what.startsWith('d:') && { amt: toInput(m.debt(what.slice(2))!.left) }) });
   };
   return (
-    <Body foot={<Save go={go} preview={n ? change('Free this month', m.free(), n.free()) : ''} />}>
+    <Body foot={<Save go={go} preview={freeChange(m, n)} />}>
       <Kinds value="in" amt={f.amt} />
       <Label>What is it</Label>
       <Chips
@@ -202,9 +210,7 @@ export function Transfer({ arg }: { arg?: { amt?: string; from?: Key; to?: Key }
         <Save
           label="Move money"
           go={go}
-          preview={
-            n ? change('Free this month', m.free(), n.free()) || 'Your free money stays the same.' : ''
-          }
+          preview={n ? freeChange(m, n) || 'Your free money stays the same.' : ''}
         />
       }
     >
@@ -240,9 +246,7 @@ export function Settle({ arg }: { arg: string }) {
       foot={
         <Save
           go={go}
-          preview={
-            n ? change('Free this month', m.free(), n.free()) || 'Your free money stays the same.' : ''
-          }
+          preview={n ? freeChange(m, n) || 'Your free money stays the same.' : ''}
           extra={[{ label: 'Remove this debt', red: true, go: (x) => x.delDebt(d.id) }]}
         />
       }
@@ -269,23 +273,13 @@ export function NewDebt({ arg }: { arg?: 'owe' | 'owed' }) {
       tnd,
     );
   const n = useTry(m, go, { ...f, name: f.name || 'x' });
+  const tell = () => {
+    if (!soft(f.amt)) return '';
+    if (f.from === 'no') return 'Your free money stays the same until it is paid back.';
+    return freeChange(m, n);
+  };
   return (
-    <Body
-      foot={
-        <Save
-          go={go}
-          preview={
-            !soft(f.amt)
-              ? ''
-              : f.from === 'no'
-                ? 'Your free money stays the same until it is paid back.'
-                : n
-                  ? change('Free this month', m.free(), n.free())
-                  : ''
-          }
-        />
-      }
-    >
+    <Body foot={<Save go={go} preview={tell()} />}>
       <H>New debt</H>
       <Label>Which way</Label>
       <Chips

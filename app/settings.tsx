@@ -1,8 +1,9 @@
-import * as LocalAuthentication from 'expo-local-authentication';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useMoney, useStore } from '../src/state/Store';
 import { autoBackup, exportBackup, pickBackup, pickBackupFolder } from '../src/system/backup';
+import { failed } from '../src/system/details';
+import { isMe, unlock } from '../src/system/lock';
 import { askPermission } from '../src/system/notifications';
 import { checkForUpdate, installedVersion, reopenPrompt, useUpdate } from '../src/system/updates';
 import { nth, short } from '../src/ui/date';
@@ -23,7 +24,7 @@ export function useRestore() {
         else say(r.reason);
       }
     } catch (e) {
-      say(`That didn't work: ${(e as Error).message}`);
+      say(failed(e));
     }
   };
 }
@@ -43,26 +44,20 @@ function Settings() {
   };
   const lock = async () => {
     const on = s.app_lock !== '1';
-    if (on && (await LocalAuthentication.getEnrolledLevelAsync()) === LocalAuthentication.SecurityLevel.NONE)
-      return say('Set up a fingerprint or screen lock on the phone first.');
-    if (
-      !(
-        await LocalAuthentication.authenticateAsync({
-          promptMessage: on ? 'Confirm to turn on the lock' : 'Confirm to turn off the lock',
-        })
-      ).success &&
-      (on || (await LocalAuthentication.getEnrolledLevelAsync()) !== LocalAuthentication.SecurityLevel.NONE)
-    )
-      return;
-    await setSetting('app_lock', on ? '1' : '0');
+    try {
+      const me = await (on ? isMe('Confirm to turn on the lock') : unlock('Confirm to turn off the lock'));
+      if (me) await setSetting('app_lock', on ? '1' : '0');
+    } catch (e) {
+      say(failed(e));
+    }
   };
   const tryIt = async (fn: () => Promise<unknown>, ok?: string) => {
     try {
       await fn();
       if (ok) say(ok);
     } catch (e) {
-      const x = String((e as Error)?.message ?? e);
-      if (!/cancel/i.test(x)) say(`That didn't work: ${x}`);
+      const x = failed(e);
+      if (!/cancel/i.test(x)) say(x);
     }
   };
   const folder = () =>

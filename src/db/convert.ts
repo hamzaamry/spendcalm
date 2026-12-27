@@ -9,12 +9,36 @@ import {
   type State,
   type Tx,
 } from '../engine/core';
-import { addDays, dayInMonth, periodFor } from '../engine/period';
+import { addDays, inMonth, periodFor } from '../engine/period';
 import type { ISODate, Millimes } from '../engine/types';
 
 type Row = Record<string, any>;
 const FOOD = /pluxee|sodexo|ticket|resto|meal|food/i;
-const monthly = (d: ISODate, plus: number, day = 1) => dayInMonth(+d.slice(0, 4), +d.slice(5, 7) + plus, day);
+
+/** When a goal should be ready; empty when it has no date. */
+function goalDate(g: Row, saved: Millimes, ran: ISODate): ISODate | '' {
+  if (g.paused) return '';
+  if (g.plan_kind === 'date') return g.plan_value;
+  if (g.plan_kind === 'months') return inMonth(g.start_date, Number(g.plan_value) || 1);
+  const left = Math.max(0, g.target - saved);
+  return g.monthly > 0 && left ? inMonth(ran, Math.ceil(left / g.monthly)) : '';
+}
+/** First day of every month so far, from the first entry or the first day of use. */
+function monthStarts(ran: ISODate, payDay: number, oldest: ISODate, firstPeriod?: ISODate) {
+  const begun = firstPeriod ?? ran;
+  const first = oldest < begun ? oldest : begun;
+  const starts = [periodFor(ran, payDay).start];
+  while (starts[0] > first && starts.length < 240)
+    starts.unshift(periodFor(addDays(starts[0], -1), payDay).start);
+  if (firstPeriod && starts.length === 1 && firstPeriod > starts[0]) starts[0] = firstPeriod;
+  return starts;
+}
+function incomeName(t: Row, born: Row | undefined, repayment: Row | undefined, who?: string): string {
+  if (born) return `Borrowed from ${who}`;
+  if (repayment) return `${who} paid me back`;
+  if (t.income_id || t.source === 'regular_income') return 'Salary';
+  return t.note || 'Extra money';
+}
 
 /**
  * Builds today's data from the first version's tables, which are only read.
@@ -97,16 +121,7 @@ export async function convertOld(db: SQLiteDatabase, today: ISODate): Promise<St
     );
   s.goals = live(goals).map((g) => {
     const has = Math.max(0, inGoal(g.id));
-    const left = Math.max(0, g.target - has);
-    const by =
-      g.plan_kind === 'date'
-        ? g.plan_value
-        : g.plan_kind === 'months'
-          ? monthly(g.start_date, Number(g.plan_value) || 1)
-          : g.monthly > 0 && left
-            ? monthly(ran, Math.ceil(left / g.monthly))
-            : '';
-    return { id: g.id, name: g.name, saved: has, target: g.target, by: g.paused ? '' : by };
+    return { id: g.id, name: g.name, saved: has, target: g.target, by: goalDate(g, has, ran) };
   });
   for (const g of goals) if (g.archived) s.gone[`g:${g.id}`] = g.name;
   s.loose = saved - sum(s.goals, (g) => g.saved);
@@ -129,16 +144,7 @@ export async function convertOld(db: SQLiteDatabase, today: ISODate): Promise<St
 
   // months so far, from the first entry
   const oldest = txs[txs.length - 1]?.date ?? ran;
-  const begun = set.first_period_start ?? ran;
-  const first = oldest < begun ? oldest : begun;
-  let p = periodFor(ran, payDay);
-  const starts = [p.start];
-  while (starts[0] > first && starts.length < 240) {
-    p = periodFor(addDays(starts[0], -1), payDay);
-    starts.unshift(p.start);
-  }
-  if (set.first_period_start && starts.length === 1 && set.first_period_start > starts[0])
-    starts[0] = set.first_period_start;
+  const starts = monthStarts(ran, payDay, oldest, set.first_period_start);
   s.starts = starts;
   const start = starts[starts.length - 1];
   const now = (t: Row) => t.date >= start && t.date <= s.end;
@@ -174,7 +180,8 @@ export async function convertOld(db: SQLiteDatabase, today: ISODate): Promise<St
   }
   if (pool.length) {
     for (const b of live(bills)) {
-      const due = monthly(ran, 0, b.due_day) > ran ? monthly(ran, 0, b.due_day) : monthly(ran, 1, b.due_day);
+      const dueThisMonth = inMonth(ran, 0, b.due_day);
+      const due = dueThisMonth > ran ? dueThisMonth : inMonth(ran, 1, b.due_day);
       const done = due <= s.end && txs.some((t) => t.bill_id === b.id && now(t));
       s.jobs.push({
         id: b.id,
@@ -216,7 +223,10 @@ export async function convertOld(db: SQLiteDatabase, today: ISODate): Promise<St
     const pay = repaid.find((x) => x.tx_id === t.id);
     const born = debts.find((d) => d.tx_id === t.id);
     const side = (id: string, v: Millimes) => {
-      if (!saving.has(id)) return mv.push([`c:${id}`, v]);
+      if (!saving.has(id)) {
+        mv.push([`c:${id}`, v]);
+        return;
+      }
       labels.forEach((m) => mv.push([`g:${m.goal_id}`, m.amount]));
       const rest = v - sum(labels, (m) => m.amount);
       if (rest) mv.push(['l:', rest]);
@@ -261,13 +271,7 @@ export async function convertOld(db: SQLiteDatabase, today: ISODate): Promise<St
         ...base,
         ...extra,
         k: 'in',
-        w: born
-          ? `Borrowed from ${who}`
-          : pay
-            ? `${who} paid me back`
-            : t.income_id || t.source === 'regular_income'
-              ? 'Salary'
-              : t.note || 'Extra money',
+        w: incomeName(t, born, pay, who),
       };
     if (t.category_id === 'debts')
       return { ...base, ...extra, k: 'debt', w: born ? `Lent to ${who}` : `Paid back ${who ?? 'a debt'}` };

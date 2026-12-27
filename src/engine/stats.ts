@@ -1,4 +1,4 @@
-import { sum, weekday, type Money, type Tx } from './core';
+import { since, sum, weekday, type Money, type Tx } from './core';
 import { addDays, daysBetween } from './period';
 import type { ISODate, Millimes } from './types';
 
@@ -7,7 +7,14 @@ export const PIE = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008
 export const REST = 'The rest';
 export const REST_COL = '#8a8790';
 export type Slice = { name: string; v: Millimes; col: string };
-export type Month = { n: number; start: ISODate; end: ISODate; i: Millimes; o: Millimes; s: Millimes };
+export type Month = {
+  n: number;
+  start: ISODate;
+  end: ISODate;
+  income: Millimes;
+  spent: Millimes;
+  saved: Millimes;
+};
 
 /** n = 0 is the month in progress, -1 the one before. */
 export function span(m: Money, n: number) {
@@ -17,7 +24,7 @@ export function span(m: Money, n: number) {
 }
 export const inSpan = (m: Money, n: number, f: (t: Tx) => boolean) => {
   const p = span(m, n);
-  return p ? m.s.tx.filter((t) => t.d >= p.start && t.d <= p.end && f(t)) : [];
+  return p ? since(m.s.tx, p.start).filter((t) => t.d <= p.end && f(t)) : [];
 };
 export const pays = (m: Money, n: number) => inSpan(m, n, (t) => t.k === 'pay');
 /** Borrowed money and money paid back aren't earnings. */
@@ -29,7 +36,7 @@ export function savedAt(m: Money, d: ISODate) {
   return (
     m.sav() -
     sum(
-      m.s.tx.filter((t) => t.d > d),
+      since(m.s.tx, d).filter((t) => t.d > d),
       (t) =>
         sum(
           t.mv.filter(([k]) => k[0] === 'g' || k[0] === 'l' || (save && k === `c:${save.id}`)),
@@ -46,9 +53,9 @@ export function months(m: Money, count = 6): Month[] {
     out.push({
       n,
       ...p,
-      i: sum(inSpan(m, n, earned), (t) => t.a),
-      o: sum(pays(m, n), (t) => t.a),
-      s: n ? savedAt(m, p.end) : m.sav(),
+      income: sum(inSpan(m, n, earned), (t) => t.a),
+      spent: sum(pays(m, n), (t) => t.a),
+      saved: n ? savedAt(m, p.end) : m.sav(),
     });
   }
   return out;
@@ -59,23 +66,32 @@ const totals = (xs: Tx[]) => {
   return c;
 };
 
+/** A name's place in the full list picks its colour, so it keeps it from month to month; a taken colour moves to the next. */
+function coloursFor(m: Money, shown: string[]) {
+  const all = [
+    ...new Set([...m.baskets().map((j) => j.name), ...m.s.cats, ...m.s.tx.map((t) => t.w).reverse()]),
+  ];
+  const used = new Set<number>();
+  const colours = new Map([[REST, REST_COL]]);
+  all.forEach((name, place) => {
+    if (name === REST || !shown.includes(name)) return;
+    let i = place % PIE.length;
+    while (used.has(i)) i = (i + 1) % PIE.length;
+    used.add(i);
+    colours.set(name, PIE[i]);
+  });
+  return colours;
+}
+
 /** Biggest 6 at most, the others together. */
 export function slices(m: Money, xs: Tx[]): Slice[] {
   let r = [...totals(xs)].sort((a, b) => b[1] - a[1]);
   if (r.length > 6) r = [...r.slice(0, 5), [REST, sum(r.slice(5), (x) => x[1])]];
-  const names = [
-    ...new Set([...m.baskets().map((j) => j.name), ...m.s.cats, ...m.s.tx.map((t) => t.w).reverse()]),
-  ];
-  const used = new Set<number>();
-  const col = new Map([[REST, REST_COL]]);
-  for (const k of names)
-    if (k !== REST && r.some((x) => x[0] === k)) {
-      let i = names.indexOf(k) % PIE.length;
-      while (used.has(i)) i = (i + 1) % PIE.length;
-      used.add(i);
-      col.set(k, PIE[i]);
-    }
-  return r.map(([name, v]) => ({ name, v, col: col.get(name)! }));
+  const colours = coloursFor(
+    m,
+    r.map(([name]) => name),
+  );
+  return r.map(([name, v]) => ({ name, v, col: colours.get(name)! }));
 }
 
 /** The last 7 days, today last, counted like the number on Home. */
@@ -129,7 +145,7 @@ export function follow(m: Money, pick: string) {
   if (!names.length) return null;
   const name = names.includes(pick) ? pick : names[0];
   const xs = months(m)
-    .filter((x) => x.n === 0 || x.o > 0)
+    .filter((x) => x.n === 0 || x.spent > 0)
     .map((x) => ({
       n: x.n,
       end: x.end,
@@ -144,10 +160,10 @@ export function follow(m: Money, pick: string) {
 
 export function forecast(m: Money) {
   const ms = months(m);
-  const full = ms.filter((x) => x.n < 0 && x.i > 0);
+  const full = ms.filter((x) => x.n < 0 && x.income > 0);
   const first = m.s.tx.length ? m.s.tx[m.s.tx.length - 1].d : m.s.date;
   const sv = ms.filter((x) => x.end >= first);
-  const pace = sv.length > 1 ? Math.max(0, (sv[sv.length - 1].s - sv[0].s) / (sv.length - 1)) : 0;
+  const pace = sv.length > 1 ? Math.max(0, (sv[sv.length - 1].saved - sv[0].saved) / (sv.length - 1)) : 0;
   const open = m.s.goals.filter((g) => g.saved < g.target);
   return {
     ms,
@@ -155,8 +171,8 @@ export function forecast(m: Money) {
     sv,
     pace,
     open,
-    earned: sum(full, (x) => x.i),
-    spent: sum(full, (x) => x.o),
+    earned: sum(full, (x) => x.income),
+    spent: sum(full, (x) => x.spent),
     need: sum(open, (g) => m.per(g)),
     owe: sum(
       m.s.debts.filter((d) => d.dir === 'owe'),
@@ -179,6 +195,14 @@ export const INS: [string, number, RegExp][] = [
   ['Transport', 6.9, /transport|taxi|louage|fuel/i],
   ['Health and care', 11.1, /health|pharma|doctor/i],
 ];
+/** Average spent on each weekday, Monday first, over `days` days from `first`. */
+function weekdayAverages(payments: Tx[], first: ISODate, days: number) {
+  const total = Array<number>(7).fill(0);
+  const count = Array<number>(7).fill(0);
+  for (let i = 0; i < days; i++) count[weekday(addDays(first, i)) - 1]++;
+  for (const t of payments) total[weekday(t.d) - 1] += t.a;
+  return total.map((v, i) => (count[i] ? v / count[i] : 0));
+}
 export function aboutMe(m: Money) {
   const px = m.s.tx.filter((t) => t.k === 'pay' && !t.job && !t.fix);
   if (!px.length) return null;
@@ -191,11 +215,7 @@ export function aboutMe(m: Money) {
   );
   const first = px[px.length - 1].d;
   const days = Math.max(1, daysBetween(first, s.date) + 1);
-  const dayCount = Array(7).fill(0);
-  const dayTotal = Array(7).fill(0);
-  for (let i = 0, w = weekday(first) - 1; i < days; i++) dayCount[(w + i) % 7]++;
-  px.forEach((t) => (dayTotal[weekday(t.d) - 1] += t.a));
-  const week = dayTotal.map((v, i) => (dayCount[i] ? v / dayCount[i] : 0));
+  const week = weekdayAverages(px, first, days);
   const count = new Map<string, number>();
   px.forEach((t) => count.set(t.w, (count.get(t.w) ?? 0) + 1));
   const last = pays(m, -1);

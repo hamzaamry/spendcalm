@@ -5,7 +5,7 @@ import { weekday, type Tx } from '../engine/core';
 import { addDays } from '../engine/period';
 import type { Month, Slice } from '../engine/stats';
 import type { ISODate, Millimes } from '../engine/types';
-import { dd, month, short } from './date';
+import { dd, month, plural, short } from './date';
 import { Dot, moving, Mute, Num, Tap, Txt, useFmt } from './kit';
 import { Enter, ms, useTween } from './motion';
 import { C } from './theme';
@@ -223,7 +223,7 @@ export const Key = ({ xs }: { xs: [string, string][] }) => (
 /** Money in and out of each month. Tap one to read it. */
 export function InOut({ ms: xs, sel, onSel }: { ms: Month[]; sel: number; onSel: (n: number) => void }) {
   const { W } = useFmt();
-  const max = Math.max(1, ...xs.flatMap((x) => [x.i, x.o]));
+  const max = Math.max(1, ...xs.flatMap((x) => [x.income, x.spent]));
   return (
     <View>
       <Key
@@ -241,7 +241,7 @@ export function InOut({ ms: xs, sel, onSel }: { ms: Month[]; sel: number; onSel:
             }}
             accessibilityRole="button"
             accessibilityState={{ selected: x.n === sel }}
-            accessibilityLabel={`${month(x.end)}: ${W(x.i)} in, ${W(x.o)} out`}
+            accessibilityLabel={`${month(x.end)}: ${W(x.income)} in, ${W(x.spent)} out`}
             style={{ flex: 1 }}
           >
             <View
@@ -255,8 +255,8 @@ export function InOut({ ms: xs, sel, onSel }: { ms: Month[]; sel: number; onSel:
                 borderColor: C.axis,
               }}
             >
-              <Col h={(x.i / max) * 100} w={16} c={C.blue} o={x.n === sel ? 1 : 0.5} />
-              <Col h={(x.o / max) * 100} w={16} c={C.orange} o={x.n === sel ? 1 : 0.5} />
+              <Col h={(x.income / max) * 100} w={16} c={C.blue} o={x.n === sel ? 1 : 0.5} />
+              <Col h={(x.spent / max) * 100} w={16} c={C.orange} o={x.n === sel ? 1 : 0.5} />
             </View>
             <Txt
               s={11.5}
@@ -274,6 +274,33 @@ export function InOut({ ms: xs, sel, onSel }: { ms: Month[]; sel: number; onSel:
   );
 }
 
+/** A small label on the savings line: centred on `center`, or against the right edge without it. */
+const Tag = ({
+  top,
+  center,
+  muted,
+  children,
+}: {
+  top: number;
+  center?: number;
+  muted?: boolean;
+  children: string;
+}) => (
+  <Txt
+    s={11.5}
+    w={muted ? 400 : 700}
+    c={muted ? C.mu : C.ink}
+    maxFontSizeMultiplier={1.1}
+    numberOfLines={1}
+    style={[
+      { position: 'absolute', top },
+      center === undefined ? { right: 0 } : { left: center - 50, width: 100, textAlign: 'center' },
+    ]}
+  >
+    {children}
+  </Txt>
+);
+
 /** What I saved, and where it goes if I keep the same pace. */
 export function SavingsLine({ xs, pace, until }: { xs: Month[]; pace: Millimes; until: string }) {
   const { W } = useFmt();
@@ -281,38 +308,24 @@ export function SavingsLine({ xs, pace, until }: { xs: Month[]; pace: Millimes; 
   const H = 126;
   const TOP = 26;
   const BASE = 104;
+  const UNDER = BASE + 5; // the row of month names
   const N = pace > 0 ? 6 : 0;
   const last = xs.length - 1;
-  const now = xs[last].s;
+  const now = xs[last].saved;
   const then = now + pace * N;
-  const max = Math.max(1, then, ...xs.map((x) => x.s));
+  const max = Math.max(1, then, ...xs.map((x) => x.saved));
   const X = (k: number) => 8 + (k / (last + N || 1)) * (w - 16);
   const Y = (v: number) => BASE - (Math.max(0, v) / max) * (BASE - TOP);
-  const pts = xs.map((x, k) => `${X(k)} ${Y(x.s)}`).join('L');
+  const pts = xs.map((x, k) => `${X(k)} ${Y(x.saved)}`).join('L');
   const open = useTween(1, { ms: 700, delay: 80 });
   const mid = Math.max(24, Math.min(w - 60, X(last)));
-  const tag = (x: number, y: number, t: string, end = false, bold = true) => (
-    <Txt
-      s={11.5}
-      w={bold ? 700 : 400}
-      c={bold ? C.ink : C.mu}
-      maxFontSizeMultiplier={1.1}
-      numberOfLines={1}
-      style={[
-        { position: 'absolute', top: y },
-        end ? { right: 0 } : { left: x - 50, width: 100, textAlign: 'center' },
-      ]}
-    >
-      {t}
-    </Txt>
-  );
   return (
     <View
       onLayout={(e) => setW(e.nativeEvent.layout.width)}
       style={{ height: H + 4 }}
       accessible
       accessibilityRole="image"
-      accessibilityLabel={`Savings: ${xs.map((x) => `${month(x.end)} ${W(x.s)}`).join(', ')}${N ? `, about ${W(then)} in ${until}` : ''}`}
+      accessibilityLabel={`Savings: ${xs.map((x) => `${month(x.end)} ${W(x.saved)}`).join(', ')}${N ? `, about ${W(then)} in ${until}` : ''}`}
     >
       {w > 0 && (
         <Animated.View
@@ -345,12 +358,24 @@ export function SavingsLine({ xs, pace, until }: { xs: Month[]; pace: Millimes; 
               )}
               <Circle cx={X(last)} cy={Y(now)} r={4.5} fill={C.save} stroke={C.s1} strokeWidth={2} />
             </Svg>
-            {N > 0 && tag(0, Y(then) - 24, `about ${W(then)}`, true)}
-            {N > 0 && tag(0, 109, until, true, false)}
-            {tag(N ? mid : w - 24, Y(now) - 24, W(now))}
-            {tag(N ? mid : w - 16, 109, 'Now', false, false)}
+            {N > 0 && <Tag top={Y(then) - 24}>{`about ${W(then)}`}</Tag>}
+            {N > 0 && (
+              <Tag top={UNDER} muted>
+                {until}
+              </Tag>
+            )}
+            <Tag top={Y(now) - 24} center={N ? mid : w - 24}>
+              {W(now)}
+            </Tag>
+            <Tag top={UNDER} center={N ? mid : w - 16} muted>
+              Now
+            </Tag>
             {last > 0 && (
-              <Mute s={11.5} maxFontSizeMultiplier={1.1} style={{ position: 'absolute', left: 0, top: 109 }}>
+              <Mute
+                s={11.5}
+                maxFontSizeMultiplier={1.1}
+                style={{ position: 'absolute', left: 0, top: UNDER }}
+              >
                 {month(xs[0].end)}
               </Mute>
             )}
@@ -358,6 +383,66 @@ export function SavingsLine({ xs, pace, until }: { xs: Month[]; pace: Millimes; 
         </Animated.View>
       )}
     </View>
+  );
+}
+
+/** One past day of the calendar: its number, what I spent, and a dot for an automatic payment. */
+function Day({
+  d,
+  spent,
+  max,
+  auto,
+  on,
+  onPress,
+}: {
+  d: ISODate;
+  spent: Millimes;
+  max: Millimes;
+  auto: boolean;
+  on: boolean;
+  onPress: () => void;
+}) {
+  const { T, W } = useFmt();
+  return (
+    <Tap
+      onPress={onPress}
+      accessibilityState={{ selected: on }}
+      accessibilityLabel={`${short(d)}: ${spent ? T(spent) : 'nothing spent'}`}
+      style={{
+        flex: 1,
+        height: 42,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 2,
+        borderColor: on ? C.ink : 'transparent',
+        backgroundColor: spent
+          ? `rgba(57,135,229,${(0.22 + (0.6 * spent) / max).toFixed(2)})`
+          : 'transparent',
+      }}
+    >
+      <Txt s={11} c="#d6d3da" maxFontSizeMultiplier={1.1}>
+        {dd(d)}
+      </Txt>
+      {!!spent && (
+        <Txt s={11.5} w={700} c="#fff" numberOfLines={1} maxFontSizeMultiplier={1.05}>
+          {W(spent)}
+        </Txt>
+      )}
+      {auto && (
+        <View
+          style={{
+            position: 'absolute',
+            top: 2,
+            right: 2,
+            width: 4,
+            height: 4,
+            borderRadius: 4,
+            backgroundColor: '#fff',
+          }}
+        />
+      )}
+    </Tap>
   );
 }
 
@@ -377,7 +462,6 @@ export function Calendar({
   sel: string;
   onSel: (d: ISODate) => void;
 }) {
-  const { T, W } = useFmt();
   const by: Record<ISODate, Millimes> = {};
   const auto = new Set<ISODate>();
   const last = end < today ? end : today;
@@ -393,7 +477,7 @@ export function Calendar({
   return (
     <View>
       <Txt w={600} s={15.5} style={{ marginTop: 8, marginBottom: 10 }}>
-        {none} {none === 1 ? 'day' : 'days'} without spending{end < today ? '' : ' so far'}
+        {plural(none, 'day')} without spending{end < today ? '' : ' so far'}
       </Txt>
       <View style={{ flexDirection: 'row' }}>
         {'MTWTFSS'.split('').map((d, i) => (
@@ -419,46 +503,15 @@ export function Calendar({
                 )}
               </View>
             ) : (
-              <Tap
+              <Day
                 key={i}
+                d={d}
+                spent={by[d] ?? 0}
+                max={max}
+                auto={auto.has(d)}
+                on={d === sel}
                 onPress={() => onSel(d)}
-                accessibilityState={{ selected: d === sel }}
-                accessibilityLabel={`${short(d)}: ${by[d] ? T(by[d]) : 'nothing spent'}`}
-                style={{
-                  flex: 1,
-                  height: 42,
-                  borderRadius: 12,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderWidth: 2,
-                  borderColor: d === sel ? C.ink : 'transparent',
-                  backgroundColor: by[d]
-                    ? `rgba(57,135,229,${(0.22 + (0.6 * by[d]) / max).toFixed(2)})`
-                    : 'transparent',
-                }}
-              >
-                <Txt s={11} c="#d6d3da" maxFontSizeMultiplier={1.1}>
-                  {dd(d)}
-                </Txt>
-                {!!by[d] && (
-                  <Txt s={11.5} w={700} c="#fff" numberOfLines={1} maxFontSizeMultiplier={1.05}>
-                    {W(by[d])}
-                  </Txt>
-                )}
-                {auto.has(d) && (
-                  <View
-                    style={{
-                      position: 'absolute',
-                      top: 2,
-                      right: 2,
-                      width: 4,
-                      height: 4,
-                      borderRadius: 4,
-                      backgroundColor: '#fff',
-                    }}
-                  />
-                )}
-              </Tap>
+              />
             ),
           )}
         </View>

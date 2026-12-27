@@ -43,19 +43,21 @@ export const Who = ({ n }: { n: string }) => (
   </Circ>
 );
 
+/** "every day", "on Mon to Fri", "on Mon, Thu" */
+const onDays = (days: number[]) => {
+  if (days.length === 7) return 'every day';
+  if (days.join() === '1,2,3,4,5') return 'on Mon to Fri';
+  return `on ${days.map((d) => WD[d - 1]).join(', ')}`;
+};
 export function JobRows({ kind }: { kind: 'out' | 'pot' }) {
   const m = useMoney();
   const { T } = useFmt();
   const ui = useUi();
-  const sub = (j: Job) =>
-    j.kind === 'pot'
-      ? `${T(j.amt)} a month${j.limit ? `, stops at ${T(j.limit)}` : ''}`
-      : j.freq !== 'week'
-        ? `${T(j.amt)} from ${m.nm(`c:${j.from}`)}`
-        : `${T(j.amt)} on ${j.days!.length === 7 ? 'every day' : j.days!.join() === '1,2,3,4,5' ? 'Mon to Fri' : j.days!.map((d) => WD[d - 1]).join(', ')}`.replace(
-            'on every',
-            'every',
-          );
+  const sub = (j: Job) => {
+    if (j.kind === 'pot') return `${T(j.amt)} a month${j.limit ? `, stops at ${T(j.limit)}` : ''}`;
+    if (j.freq === 'week') return `${T(j.amt)} ${onDays(j.days!)}`;
+    return `${T(j.amt)} from ${m.nm(`c:${j.from}`)}`;
+  };
   return (
     <>
       {m.s.jobs

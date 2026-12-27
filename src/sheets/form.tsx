@@ -63,18 +63,16 @@ export function Save({
   go,
   preview,
   extra = [],
-  done,
 }: {
   label?: string;
   go: (m: Money) => string;
   preview?: string;
   extra?: Extra[];
-  done?: () => void;
 }) {
   const { act } = useStore();
   const ui = useUi();
   const run = async (fn: Extra['go']) => {
-    if (await act(fn)) (done ?? ui.close)();
+    if (await act(fn)) ui.close();
   };
   return (
     <>
@@ -102,6 +100,9 @@ export function useTry(m: Money, go: (m: Money) => string, on: unknown): Money |
   }, [m, held]);
 }
 export const change = (l: string, a: Millimes, b: Millimes) => (a === b ? '' : `${l}: ${tnd(a)} → ${tnd(b)}`);
+/** "Free this month: 550TND → 540TND"; empty when it stays the same or the form isn't complete. */
+export const freeChange = (m: Money, after: Money | null) =>
+  after ? change('Free this month', m.free(), after.free()) : '';
 
 type From = { cards?: boolean; nofood?: boolean; to?: boolean };
 /** Everywhere money can come from (or go to). */

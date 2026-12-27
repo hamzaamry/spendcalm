@@ -9,10 +9,11 @@ const tx = (db: SQLiteDatabase, fn: () => Promise<void>) => serial(() => db.with
 
 export async function getSettings(db: SQLiteDatabase): Promise<Record<string, string>> {
   return Object.fromEntries(
-    (await db.getAllAsync<{ key: string; value: string }>('SELECT key, value FROM settings')).map((r) => [
-      r.key,
-      r.value,
-    ]),
+    (
+      await db.getAllAsync<{ key: string; value: string }>(
+        "SELECT key, value FROM settings WHERE key != 'state'",
+      )
+    ).map((r) => [r.key, r.value]),
   );
 }
 export const setSetting = (db: SQLiteDatabase, key: string, value: string) =>
@@ -58,7 +59,7 @@ async function read(db: SQLiteDatabase, today: ISODate): Promise<State | null> {
     'SELECT kind, data FROM items ORDER BY sort',
   ))
     (s[r.kind] as object[])?.push(JSON.parse(r.data));
-  s.tx.sort((a, b) => b.d.localeCompare(a.d) || b.n - a.n);
+  s.tx.sort((a, b) => (a.d === b.d ? b.n - a.n : a.d < b.d ? 1 : -1));
   if (
     !s.starts.length ||
     !s.end ||

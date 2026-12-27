@@ -29,8 +29,30 @@ import { EASE, ms, OUT } from './motion';
 import { C } from './theme';
 
 /** Each sheet declares its own argument. */
-export type Sheets = Record<string, { C: ComponentType<{ arg: any }>; read?: boolean }>;
-type Open = { name: string; arg?: unknown; n: number };
+export type SheetName =
+  | 'pay'
+  | 'in'
+  | 'move'
+  | 'settle'
+  | 'debt'
+  | 'check'
+  | 'basket'
+  | 'job'
+  | 'goal'
+  | 'cardx'
+  | 'details'
+  | 'salary'
+  | 'payday'
+  | 'how'
+  | 'card'
+  | 'goalv'
+  | 'txv'
+  | 'cats'
+  | 'order'
+  | 'restore'
+  | 'update';
+export type Sheets = Record<SheetName, { C: ComponentType<{ arg: any }>; read?: boolean }>;
+type Open = { name: SheetName; arg?: unknown; n: number };
 type Lifted = {
   items: { key: string; name: string; y: number }[];
   at: number;
@@ -38,7 +60,7 @@ type Lifted = {
   done: (keys: string[] | null) => void;
 };
 type Ui = {
-  open: (name: string, arg?: unknown) => void;
+  open: (name: SheetName, arg?: unknown) => void;
   close: () => void;
   lift: (l: Lifted) => void;
   handRef: RefObject<Hand | null>;
@@ -62,7 +84,7 @@ export function Host({ children, sheets }: { children: ReactNode; sheets: Sheets
   const handRef = useRef<Hand | null>(null);
   const { hush, m } = useStore();
   const open = useCallback(
-    (name: string, arg?: unknown) => {
+    (name: SheetName, arg?: unknown) => {
       hush();
       setCur({ name, arg, n: ++n.current });
     },
@@ -251,35 +273,35 @@ function Message({ sheet }: { sheet: boolean }) {
 
 /** The screen as a short list of its sections, with the held one under the finger. */
 function Lift({ l, handRef, end }: { l: Lifted; handRef: RefObject<Hand | null>; end: () => void }) {
-  const H = useWindowDimensions().height;
-  const n = l.items.length;
-  const step = Math.min(66, (H - 130) / n);
-  const base = Math.max(90, Math.min(H - 40 - n * step, l.y - l.at * step - 29));
+  const { height } = useWindowDimensions();
+  const count = l.items.length;
+  const step = Math.min(66, (height - 130) / count);
+  const base = Math.max(90, Math.min(height - 40 - count * step, l.y - l.at * step - 29));
   // ponytail: more than about 10 sections get squeezed instead of scrolling
-  const [ys] = useState(() => l.items.map((x) => new Animated.Value(Math.max(-70, Math.min(H, x.y)))));
+  const [tops] = useState(() => l.items.map((x) => new Animated.Value(Math.max(-70, Math.min(height, x.y)))));
   const fade = useAnimatedValue(0);
   const [done, setDone] = useState(false);
   useEffect(() => {
     let order = l.items.map((_, i) => i);
     let over = false;
-    const slot = (i: number, k: number, d = 280) =>
-      Animated.timing(ys[i], {
-        toValue: base + k * step,
-        duration: ms(d),
+    const glide = (item: number, place: number, time = 280) =>
+      Animated.timing(tops[item], {
+        toValue: base + place * step,
+        duration: ms(time),
         easing: EASE,
         useNativeDriver: true,
       });
     const move = (y: number, first = false) => {
       if (over) return;
-      const p = Math.max(40, Math.min(H - 64, y - 29));
-      const to = Math.max(0, Math.min(n - 1, Math.round((p - base) / step)));
+      const top = Math.max(40, Math.min(height - 64, y - 29));
+      const place = Math.max(0, Math.min(count - 1, Math.round((top - base) / step)));
       const next = order.filter((i) => i !== l.at);
-      next.splice(to, 0, l.at);
-      ys[l.at].setValue(p);
+      next.splice(place, 0, l.at);
+      tops[l.at].setValue(top);
       if (first || next.join() !== order.join()) {
         order = next;
-        order.forEach((i, k) => {
-          if (i !== l.at) slot(i, k).start();
+        order.forEach((item, place) => {
+          if (item !== l.at) glide(item, place).start();
         });
       }
     };
@@ -289,7 +311,7 @@ function Lift({ l, handRef, end }: { l: Lifted; handRef: RefObject<Hand | null>;
       setDone(true);
       const moved = keep && order.some((x, i) => x !== i);
       setTimeout(() => setMoving(false), 120);
-      slot(l.at, order.indexOf(l.at), 190).start(() => {
+      glide(l.at, order.indexOf(l.at), 190).start(() => {
         l.done(moved ? order.map((i) => l.items[i].key) : null);
         Animated.timing(fade, {
           toValue: 0,
@@ -321,7 +343,7 @@ function Lift({ l, handRef, end }: { l: Lifted; handRef: RefObject<Hand | null>;
     >
       <Mute style={{ textAlign: 'center', marginTop: 52 }}>Drag it where you want, then let go</Mute>
       {l.items.map((x, i) => {
-        const me = i === l.at && !done;
+        const held = i === l.at && !done;
         return (
           <Animated.View
             key={x.key}
@@ -336,16 +358,16 @@ function Lift({ l, handRef, end }: { l: Lifted; handRef: RefObject<Hand | null>;
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              backgroundColor: me ? C.ac : C.s1,
+              backgroundColor: held ? C.ac : C.s1,
               zIndex: i === l.at ? 2 : 0,
-              boxShadow: me ? '0 14px 34px rgba(0,0,0,0.6)' : undefined,
-              transform: [{ translateY: ys[i] }, { scale: me ? 1.03 : 1 }],
+              boxShadow: held ? '0 14px 34px rgba(0,0,0,0.6)' : undefined,
+              transform: [{ translateY: tops[i] }, { scale: held ? 1.03 : 1 }],
             }}
           >
-            <Txt w={600} s={15.5} c={me ? C.onAc : C.ink} numberOfLines={1} style={{ flex: 1 }}>
+            <Txt w={600} s={15.5} c={held ? C.onAc : C.ink} numberOfLines={1} style={{ flex: 1 }}>
               {x.name}
             </Txt>
-            <Icon name="grip" c={me ? C.onAc : C.mu} />
+            <Icon name="grip" c={held ? C.onAc : C.mu} />
           </Animated.View>
         );
       })}

@@ -6,17 +6,15 @@ import { Say } from '../engine/core';
 import { Cta, Txt } from '../ui/kit';
 import { C } from '../ui/theme';
 
-const unlock = async () => {
-  // phone lock removed since app lock was turned on: never lock the owner out of their own data
-  if ((await LocalAuthentication.getEnrolledLevelAsync()) === LocalAuthentication.SecurityLevel.NONE)
-    return true;
-  return (
-    await LocalAuthentication.authenticateAsync({
-      promptMessage: 'Unlock spendcalm',
-      disableDeviceFallback: false,
-    })
-  ).success;
-};
+const hasPhoneLock = async () =>
+  (await LocalAuthentication.getEnrolledLevelAsync()) !== LocalAuthentication.SecurityLevel.NONE;
+
+/** Without a phone lock (removed since the app lock was turned on) it opens: never lock me out of my own data. */
+export async function unlock(promptMessage: string) {
+  if (!(await hasPhoneLock())) return true;
+  return (await LocalAuthentication.authenticateAsync({ promptMessage, disableDeviceFallback: false }))
+    .success;
+}
 
 /** Runs `fn` when I come back after more than a minute. Shorter trips are me, pasting in the browser. */
 export function useAway(fn: () => void) {
@@ -39,8 +37,7 @@ export function useAway(fn: () => void) {
 
 /** Asks every time. Without a phone lock nothing is protected, so there it refuses. */
 export async function isMe(promptMessage: string) {
-  if ((await LocalAuthentication.getEnrolledLevelAsync()) === LocalAuthentication.SecurityLevel.NONE)
-    throw new Say('Set up a fingerprint or screen lock on the phone first.');
+  if (!(await hasPhoneLock())) throw new Say('Set up a fingerprint or screen lock on the phone first.');
   return (await LocalAuthentication.authenticateAsync({ promptMessage })).success;
 }
 
@@ -57,7 +54,7 @@ export function LockGate({ enabled, children }: { enabled: boolean; children: Re
     if (asking.current) return;
     asking.current = true;
     try {
-      if (await unlock()) {
+      if (await unlock('Unlock spendcalm')) {
         setLocked(false);
         setOpened(true);
       }

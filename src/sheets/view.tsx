@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { sum } from '../engine/core';
 import { useMoney, useStore } from '../state/Store';
 import { askPermission } from '../system/notifications';
-import { dayName, long, monthYear, short } from '../ui/date';
+import { dayName, long, monthYear, plural, short } from '../ui/date';
 import { useUi } from '../ui/Host';
 import {
   Add,
@@ -50,7 +50,7 @@ export function How() {
       {m.baskets().map((j) => row(`${j.name} basket`, `-${T(j.held)}`))}
       {row('Free to use', T(m.free()), m.free() < 0 ? C.or : C.gr)}
       <View style={{ height: 14 }} />
-      {row(`Split over ${m.days()} ${m.days() === 1 ? 'day' : 'days'}`, `${T(m.allow())} a day`)}
+      {row(`Split over ${plural(m.days(), 'day')}`, `${T(m.allow())} a day`)}
       {row('Spent today', `-${T(m.spentToday())}`)}
       {row('Left for today', T(m.left()), m.left() ? C.gr : C.or)}
       <Mute style={{ marginTop: 8 }}>
@@ -230,12 +230,12 @@ export function Order({ arg }: { arg: { id: string; items: { key: string; name: 
       return n;
     });
   const save = () =>
-    act((n) => {
-      const keys = xs.map((x) => x.key);
-      const old = n.s.ord[arg.id] ?? [];
-      n.s.ord[arg.id] = [...keys, ...old.filter((k) => !keys.includes(k))];
-      return '';
-    });
+    act((n) =>
+      n.order(
+        arg.id,
+        xs.map((x) => x.key),
+      ),
+    );
   const b = (i: number, by: number, l: string, off: boolean) => (
     <Tap
       disabled={off}
@@ -329,7 +329,7 @@ export function Restore({ arg }: { arg: Tables }) {
     >
       <H>Bring back this copy?</H>
       <Mute style={{ marginTop: 8 }}>
-        It has {cards} {cards === 1 ? 'card' : 'cards'} and {entries} {entries === 1 ? 'entry' : 'entries'}.
+        It has {plural(cards, 'card')} and {plural(entries, 'entry', 'entries')}.
         {m && (m.s.cards.length || m.s.tx.length) ? ' Everything on this phone now is replaced by it.' : ''}
       </Mute>
     </Body>

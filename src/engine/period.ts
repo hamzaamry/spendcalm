@@ -17,8 +17,6 @@ const fromNum = (n: number) => {
 export const todayISO = (now = new Date()): ISODate =>
   fmt(now.getFullYear(), now.getMonth() + 1, now.getDate());
 export const addDays = (d: ISODate, n: number): ISODate => fromNum(toNum(d) + n);
-/** Real calendar date in YYYY-MM-DD: rejects 2026-13-45. */
-export const isValidDate = (d: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(d) && addDays(d, 0) === d;
 export const daysBetween = (a: ISODate, b: ISODate): number => toNum(b) - toNum(a);
 
 const monthLen = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -28,6 +26,18 @@ export function dayInMonth(y: number, m: number, day: number): ISODate {
   const mm = ((((m - 1) % 12) + 12) % 12) + 1;
   return fmt(yy, mm, Math.min(day, monthLen(yy, mm)));
 }
+
+/** Day `day` of the month that is `plus` months after the month of `d`. */
+export const inMonth = (d: ISODate, plus: number, day = 1): ISODate => {
+  const [y, m] = parse(d);
+  return dayInMonth(y, m + plus, day);
+};
+/** Calendar months from the month of `a` to the month of `b`; the days don't count. */
+export const monthsBetween = (a: ISODate, b: ISODate): number => {
+  const [fromY, fromM] = parse(a);
+  const [toY, toM] = parse(b);
+  return (toY - fromY) * 12 + toM - fromM;
+};
 
 export function periodFor(date: ISODate, salaryDay: number): Period {
   const [y, m] = parse(date);

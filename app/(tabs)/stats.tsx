@@ -1,10 +1,12 @@
 import { router } from 'expo-router';
 import { useMemo, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
-import { weekday } from '../../src/engine/core';
+import { sum, weekday } from '../../src/engine/core';
+import { inMonth } from '../../src/engine/period';
+import type { Millimes } from '../../src/engine/types';
 import { useMoney } from '../../src/state/Store';
 import { follow, forecast, aboutMe, lastWeek, monthView, slices, span, REST } from '../../src/engine/stats';
-import { dayName, long, month, monthYear, short, WD, WEEK } from '../../src/ui/date';
+import { dayName, long, month, monthYear, plural, short, WD, WEEK } from '../../src/ui/date';
 import { Calendar, InOut, Key, OneBars, pct, Pie, SavingsLine } from '../../src/ui/charts';
 import { useUi } from '../../src/ui/Host';
 import {
@@ -26,11 +28,54 @@ import {
   useFmt,
 } from '../../src/ui/kit';
 import { TxRow } from '../../src/ui/money';
-import { Screen, type Section } from '../../src/ui/Screen';
+import { Screen, type Sections } from '../../src/ui/Screen';
 import { C } from '../../src/ui/theme';
 
+type MonthView = ReturnType<typeof monthView>;
 const toCat = (cat: string) => router.push({ pathname: '/payments', params: { cat } });
-type Page = { top?: ReactNode; items: (Section | false | null | undefined | '' | 0)[] };
+type Page = { top?: ReactNode; items: Sections['items'] };
+
+/** "24%  70.85TND", at the end of a row. */
+function Share({ v, total }: { v: Millimes; total: Millimes }) {
+  const { T } = useFmt();
+  return (
+    <Line style={{ gap: 12 }}>
+      <Mute>{pct(v, total)}</Mute>
+      <Txt w={600} style={{ minWidth: 82, textAlign: 'right' }}>
+        {T(v)}
+      </Txt>
+    </Line>
+  );
+}
+/** The calendar, and what I paid on the day I tap. */
+function DayByDay({ view, day, onDay }: { view: MonthView; day: string; onDay: (d: string) => void }) {
+  const today = useMoney().s.date;
+  const paid = view.all.filter((t) => t.d === day);
+  return (
+    <Panel>
+      <Head title="Day by day" />
+      <Calendar
+        start={view.start}
+        end={view.end}
+        today={today}
+        all={view.all}
+        sel={day}
+        onSel={(d) => onDay(d === day ? '' : d)}
+      />
+      {!!day && (
+        <View style={{ marginTop: 10 }}>
+          <Mute>
+            {dayName(day)} {long(day)}
+          </Mute>
+          {paid.map((t) => (
+            <TxRow key={t.id} t={t} />
+          ))}
+          {!paid.length && <Txt style={{ paddingVertical: 10 }}>Nothing spent. Nice.</Txt>}
+        </View>
+      )}
+    </Panel>
+  );
+}
 
 function useMonth(): Page {
   const m = useMoney();
@@ -52,7 +97,7 @@ function useMonth(): Page {
   const before = !!span(m, off - 1);
   const week = lastWeek(m);
   const limit = m.allow();
-  const paid = v.paidWith.reduce((s, x) => s + x[1], 0);
+  const paid = sum(v.paidWith, (x) => x[1]);
   return {
     top: (
       <>
@@ -108,14 +153,7 @@ function useMonth(): Page {
                         <Txt style={{ flexShrink: 1 }}>{x.name}</Txt>
                       </Line>
                     }
-                    right={
-                      <Line style={{ gap: 12 }}>
-                        <Mute>{pct(x.v, v.total)}</Mute>
-                        <Txt w={600} style={{ minWidth: 82, textAlign: 'right' }}>
-                          {T(x.v)}
-                        </Txt>
-                      </Line>
-                    }
+                    right={<Share v={x.v} total={v.total} />}
                     onPress={() => (x.name === REST ? router.push('/payments') : toCat(x.name))}
                   />
                 ))}
@@ -152,34 +190,7 @@ function useMonth(): Page {
       v.all.length > 0 && {
         key: 'days',
         name: 'Day by day',
-        node: (
-          <Panel>
-            <Head title="Day by day" />
-            <Calendar
-              start={v.start}
-              end={v.end}
-              today={m.s.date}
-              all={v.all}
-              sel={day}
-              onSel={(d) => setDay(d === day ? '' : d)}
-            />
-            {!!day && (
-              <View style={{ marginTop: 10 }}>
-                <Mute>
-                  {dayName(day)} {long(day)}
-                </Mute>
-                {v.all
-                  .filter((t) => t.d === day)
-                  .map((t) => (
-                    <TxRow key={t.id} t={t} />
-                  ))}
-                {!v.all.some((t) => t.d === day) && (
-                  <Txt style={{ paddingVertical: 10 }}>Nothing spent. Nice.</Txt>
-                )}
-              </View>
-            )}
-          </Panel>
-        ),
+        node: <DayByDay view={v} day={day} onDay={setDay} />,
       },
       v.changed.length > 0 && {
         key: 'changed',
@@ -209,14 +220,7 @@ function useMonth(): Page {
               <Row
                 key={k}
                 title={m.nm(k) ?? 'Old card'}
-                right={
-                  <Line style={{ gap: 12 }}>
-                    <Mute>{pct(x, paid)}</Mute>
-                    <Txt w={600} style={{ minWidth: 82, textAlign: 'right' }}>
-                      {T(x)}
-                    </Txt>
-                  </Line>
-                }
+                right={<Share v={x} total={paid} />}
                 onPress={() => router.push({ pathname: '/payments', params: { card: k.slice(2) } })}
               />
             ))}
@@ -238,9 +242,8 @@ function useOverTime(): Page {
   const n = f.full.length;
   const share = Math.round((f.spent / f.earned) * 100);
   const sel = f.ms.find((x) => x.n === bar) ?? f.ms[f.ms.length - 1];
-  const kept = sel.i - sel.o;
-  const e = m.s.end;
-  const ahead = new Date(Date.UTC(+e.slice(0, 4), +e.slice(5, 7) - 1 + 6, 1)).toISOString().slice(0, 10);
+  const kept = sel.income - sel.spent;
+  const ahead = inMonth(m.s.end, 6);
   const mine = m.sav() + f.onCards + f.owed - f.owe;
   const row = (l: string, v: string, c?: string) => (
     <Row key={l} title={<Txt w={c ? 600 : 400}>{l}</Txt>} right={v} rc={c} />
@@ -263,7 +266,7 @@ function useOverTime(): Page {
       </>
     ),
     items: [
-      f.ms.some((x) => x.i || x.o) && {
+      f.ms.some((x) => x.income || x.spent) && {
         key: 'inout',
         name: 'In and out',
         node: (
@@ -276,7 +279,7 @@ function useOverTime(): Page {
                 {month(sel.end)}
                 {sel.n === 0 ? ' so far' : ''}
               </Txt>
-              : {T(sel.i)} in, {T(sel.o)} out
+              : {T(sel.income)} in, {T(sel.spent)} out
             </Txt>
             <Txt c={kept < 0 ? C.or : C.gr}>
               {T(Math.abs(kept))} {kept < 0 ? 'more out than in' : sel.n === 0 ? 'not spent yet' : 'kept'}
@@ -507,18 +510,14 @@ function useAboutMe(): Page {
               <Tile
                 v={`${W(a.normal)}TND`}
                 l="A normal day"
-                s={`on average, over ${a.days} ${a.days === 1 ? 'day' : 'days'}`}
+                s={`on average, over ${plural(a.days, 'day')}`}
               />
               <Tile
                 v={`${a.freeDays} of ${a.days}`}
                 l="Days without spending"
                 s={`since ${short(a.first)}`}
               />
-              <Tile
-                v={`${a.often[1]} ${a.often[1] === 1 ? 'time' : 'times'}`}
-                l="Most often"
-                s={a.often[0]}
-              />
+              <Tile v={plural(a.often[1], 'time')} l="Most often" s={a.often[0]} />
               <Tile v={T(a.biggest.a)} l="Biggest payment" s={`${a.biggest.w}, ${short(a.biggest.d)}`} />
             </View>
           </Panel>

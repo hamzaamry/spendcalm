@@ -87,11 +87,7 @@ function Movable({ id, items, scroll }: Sections & { scroll: React.RefObject<Scr
   const here = xs.map((x) => x.key);
   const order = merge(m!.s.ord[id] ?? [], here);
   const shown = [...xs].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
-  const save = (keys: string[]) =>
-    act((n) => {
-      n.s.ord[id] = merge(keys, n.s.ord[id] ?? []);
-      return '';
-    });
+  const save = (keys: string[]) => act((n) => n.order(id, keys));
   const lift = (key: string, y: number) => {
     const list = shown.map((x) => {
       let top = 0;

@@ -19,6 +19,7 @@ async function write(all: All) {
 // the last 4 digits and the brand may show without asking who it is, so only those stay in memory
 type Known = { last: string; net: Network };
 let known: Record<string, Known> | undefined;
+let reading: Promise<void> | undefined;
 const seen = new Set<() => void>();
 function tell(all: All) {
   known = Object.fromEntries(
@@ -28,7 +29,12 @@ function tell(all: All) {
 }
 function listen(f: () => void) {
   seen.add(f);
-  if (!known) read().then(tell, (e) => console.warn('[card numbers]', e));
+  // every card asks at once: one read answers them all
+  if (!known)
+    reading ??= read().then(tell, (e) => {
+      reading = undefined;
+      console.warn('[card numbers]', e);
+    });
   return () => {
     seen.delete(f);
   };

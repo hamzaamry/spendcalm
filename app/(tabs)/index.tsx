@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { ScrollView, View } from 'react-native';
 import { sum } from '../../src/engine/core';
 import { useMoney, useStore } from '../../src/state/Store';
-import { dayName, long } from '../../src/ui/date';
+import { dayName, long, plural } from '../../src/ui/date';
 import { Deck } from '../../src/ui/Deck';
 import { useUi } from '../../src/ui/Host';
 import {
@@ -44,13 +44,13 @@ function Hero() {
       : spent > 0
         ? `You spent ${T(spent)} today`
         : 'Nothing spent yet today';
-  const until = `${days} ${days === 1 ? 'day' : 'days'} left${!left && free > 0 && days > 1 ? `, ${T(m.tomorrow())} a day from tomorrow` : ''}`;
+  const until = `${plural(days, 'day')} left${!left && free > 0 && days > 1 ? `, ${T(m.tomorrow())} a day from tomorrow` : ''}`;
   return (
     <Tap
       onPress={() => ui.open('how')}
       accessibilityLabel={
         mask
-          ? `Safe to spend today, amounts hidden, ${days} days left`
+          ? `Safe to spend today, amounts hidden, ${plural(days, 'day')} left`
           : `Safe to spend today: ${T(left)} of ${T(allow)}. ${said}. ${until}`
       }
       accessibilityHint="Shows where this number comes from"
@@ -100,7 +100,7 @@ function Attention() {
   return (
     <Panel>
       <Head title="Needs attention" />
-      {(m.s.due || (m.s.salary > 0 && m.days() <= 3)) && (
+      {m.salaryNear && (
         <Row
           left={
             <Circ>
@@ -210,11 +210,7 @@ export default function Home() {
   const { act } = useStore();
   const ui = useUi();
   const d = m.s.date;
-  const attention =
-    m.s.due ||
-    m.s.chk ||
-    (m.s.salary > 0 && m.days() <= 3) ||
-    sum(m.s.debts, (x) => (x.dir === 'owe' ? x.left : 0)) > 0;
+  const attention = m.salaryNear || m.s.chk || sum(m.s.debts, (x) => (x.dir === 'owe' ? x.left : 0)) > 0;
   return (
     <Screen
       top={
