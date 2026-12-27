@@ -20,7 +20,8 @@ export function usualDay(m: Money): Millimes {
   const oldest = m.s.tx[m.s.tx.length - 1]?.d;
   if (!oldest) return 0;
   const to = addDays(m.s.date, -1);
-  const from = [oldest, addDays(to, 1 - LOOK)].sort()[1];
+  const first = addDays(to, 1 - LOOK);
+  const from = oldest > first ? oldest : first;
   const days = daysBetween(from, to) + 1;
   return days < HISTORY ? 0 : whole(m.spentOn(from, to) / days);
 }
