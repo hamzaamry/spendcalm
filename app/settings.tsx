@@ -5,7 +5,7 @@ import { autoBackup, exportBackup, pickBackup, pickBackupFolder } from '../src/s
 import { failed } from '../src/system/details';
 import { isMe, unlock } from '../src/system/lock';
 import { askPermission } from '../src/system/notifications';
-import { checkForUpdate, installedVersion, reopenPrompt, useUpdate } from '../src/system/updates';
+import { checkForUpdate, installedVersion, useUpdate } from '../src/system/updates';
 import { nth, short } from '../src/ui/date';
 import { useUi } from '../src/ui/Host';
 import { Dot, Head, Icon, Line, Mute, Panel, Round, Row, Switch, Tap, Txt, useFmt } from '../src/ui/kit';
@@ -36,7 +36,7 @@ function Settings() {
   const ui = useUi();
   const db = useSQLiteContext();
   const restore = useRestore();
-  const { phase } = useUpdate();
+  const { phase, version, progress } = useUpdate();
   const reminder = async (key: string) => {
     const on = s[key] !== '1';
     if (on && !(await askPermission())) return say('Notifications are off for this app in Android settings.');
@@ -83,9 +83,9 @@ function Settings() {
     </Tap>
   );
   const check = async () => {
-    if (phase === 'ready') return reopenPrompt();
+    if (phase === 'ready' || phase === 'available') return ui.open('update');
     if (phase === 'downloading') return;
-    const r = await checkForUpdate(db);
+    const r = await checkForUpdate(db, true);
     if (r !== 'new')
       say(r === 'current' ? 'You have the latest version.' : "Couldn't check. Are you online?");
   };
@@ -161,9 +161,9 @@ function Settings() {
           'Check for updates',
           {
             idle: 'Ask GitHub now',
-            available: 'Ask GitHub now',
-            downloading: 'Downloading…',
-            ready: 'Ready to install',
+            available: `${version} is out`,
+            downloading: `Downloading, ${Math.round(progress * 100)}%`,
+            ready: `${version} is ready to install`,
           }[phase],
           check,
         )}

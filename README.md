@@ -49,7 +49,9 @@ A local release build uses the key described in `~/.config/spendcalm/keystore.pr
 
 ### Updates
 
-When a new version is out, the app offers to download it, then opens Android's installer for you to confirm. The first time, Android also asks you to allow installs from spendcalm. Your data stays. **Settings -> About** shows the installed version and checks on demand. Versions before this feature (1.1.0 and older) have to be updated by hand once.
+When a new version is out, the app offers to download it, then installs it over itself: tap **Install** and it restarts on the new version, with your data. The first time, Android asks you to allow installs from spendcalm. After that it usually asks nothing, except on Android 11 and older. **Settings -> About** shows the installed version and checks on demand.
+
+The prompt's "What's new" is the first three `feat`, `fix`, `improve` or `perf` titles of the release, so write them for the person using the app. The native part is in `modules/app-installer/`.
 
 ## Layout
 
