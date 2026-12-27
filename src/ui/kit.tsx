@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   Eye,
   EyeClosed,
   Target,
@@ -303,6 +304,7 @@ const ICONS = {
   shut: EyeClosed,
   copy: Copy,
   grip: GripVertical,
+  down: Download,
 };
 export type IconName = keyof typeof ICONS;
 export function Icon({ name, size = 19, c = C.ink }: { name: IconName; size?: number; c?: string }) {

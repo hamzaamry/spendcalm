@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { ScrollView, View } from 'react-native';
 import { sum } from '../../src/engine/core';
 import { useMoney, useStore } from '../../src/state/Store';
+import { useUpdate, useUpdatePhase } from '../../src/system/updates';
 import { dayName, long, plural } from '../../src/ui/date';
 import { Deck } from '../../src/ui/Deck';
 import { useUi } from '../../src/ui/Host';
@@ -93,6 +94,27 @@ function Hero() {
   );
 }
 
+function UpdateRow() {
+  const { phase, version } = useUpdate();
+  const ui = useUi();
+  const ready = phase === 'ready';
+  const open = () => ui.open('update');
+  if (!ready && phase !== 'available') return null;
+  return (
+    <Row
+      left={
+        <Circ>
+          <Icon name="down" c={C.or} />
+        </Circ>
+      }
+      title={ready ? 'Ready to install' : 'Update available'}
+      sub={`spendcalm ${version}`}
+      onPress={open}
+      right={<Chip label={ready ? 'Install' : 'Update'} onPress={open} />}
+    />
+  );
+}
+
 function Attention() {
   const m = useMoney();
   const { T } = useFmt();
@@ -100,6 +122,7 @@ function Attention() {
   return (
     <Panel>
       <Head title="Needs attention" />
+      <UpdateRow />
       {m.salaryNear && (
         <Row
           left={
@@ -210,7 +233,10 @@ export default function Home() {
   const { act } = useStore();
   const ui = useUi();
   const d = m.s.date;
-  const attention = m.salaryNear || m.s.chk || sum(m.s.debts, (x) => (x.dir === 'owe' ? x.left : 0)) > 0;
+  const phase = useUpdatePhase();
+  const update = phase === 'available' || phase === 'ready';
+  const attention =
+    update || m.salaryNear || m.s.chk || sum(m.s.debts, (x) => (x.dir === 'owe' ? x.left : 0)) > 0;
   return (
     <Screen
       top={

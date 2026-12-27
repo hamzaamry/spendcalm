@@ -1,51 +1,70 @@
 import { useSQLiteContext } from 'expo-sqlite';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect } from 'react';
 import { AppState, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useStore } from '../state/Store';
 import {
+  asked,
   checkIfDue,
-  closePrompt,
-  getUpdate,
   installedVersion,
   installUpdate,
+  restoreOffer,
   startDownload,
   useUpdate,
 } from '../system/updates';
 import { Busy, useUi } from '../ui/Host';
-import { Cta, Mute, Quiet, Say } from '../ui/kit';
+import { Cta, Mute, Quiet, Say, Txt } from '../ui/kit';
 import { C } from '../ui/theme';
 import { Body } from './form';
 
 export function Update() {
-  const [u] = useState(getUpdate); // keeps its words while it slides away
-  const db = useSQLiteContext();
+  const u = useUpdate();
   const ui = useUi();
-  const ready = u.phase === 'ready';
+  const download = () => {
+    ui.close();
+    void startDownload();
+  };
+  if (u.phase === 'ready')
+    return (
+      <Body
+        foot={
+          <>
+            <Cta label={u.installing ? 'Installing…' : 'Install'} onPress={installUpdate} />
+            <Quiet label="Later" onPress={ui.close} />
+          </>
+        }
+      >
+        <Say>Ready to install</Say>
+        <Mute s={14.5} style={{ marginTop: 8 }}>
+          The app closes for a few seconds. Your data stays.
+        </Mute>
+      </Body>
+    );
   return (
     <Body
       foot={
         <>
-          <Cta
-            label={ready ? 'Install' : 'Update'}
-            onPress={
-              ready
-                ? installUpdate
-                : () => {
-                    void startDownload(db);
-                    ui.close();
-                  }
-            }
-          />
-          <Quiet label={ready ? 'Later' : 'Not now'} onPress={ui.close} />
+          <Cta label="Update" onPress={download} />
+          <Quiet label="Not now" onPress={ui.close} />
         </>
       }
     >
-      <Say>{ready ? 'Ready to install' : 'Update available'}</Say>
-      <Mute style={{ marginTop: 8 }}>
-        {ready
-          ? `spendcalm ${u.version} has downloaded. The app closes while it installs. Your data stays.`
+      <Say>Update available</Say>
+      <Mute s={14.5} style={{ marginTop: 8 }}>
+        {u.failed
+          ? 'That didn’t work. Check your connection and the free space on the phone, then try again.'
           : `spendcalm ${u.version} is out. You have ${installedVersion}.`}
       </Mute>
+      {!u.failed && u.news.length > 0 && (
+        <View style={{ marginTop: 16, gap: 4 }}>
+          <Txt w={600}>What’s new</Txt>
+          {u.news.map((x) => (
+            <Mute key={x} s={14.5}>
+              {x}
+            </Mute>
+          ))}
+        </View>
+      )}
     </Body>
   );
 }
@@ -57,11 +76,19 @@ export function Updates() {
   const db = useSQLiteContext();
   const u = useUpdate();
   const ui = useUi();
-  const busy = useContext(Busy);
+  const { settings, toast, say } = useStore();
   const { top } = useSafeAreaInsets();
-  const mine = useRef(false);
+  const busy = useContext(Busy);
+  const on = settings.onboarded === '1';
+  const free = !busy && !toast;
 
   useEffect(() => {
+    if (!on) return;
+    restoreOffer(db)
+      .then((done) => {
+        if (done) say(`Updated to ${installedVersion}`);
+      })
+      .catch((e) => console.warn('[updates]', e));
     let timer: ReturnType<typeof setTimeout>;
     const soon = () => {
       clearTimeout(timer);
@@ -77,18 +104,15 @@ export function Updates() {
       clearTimeout(timer);
       sub.remove();
     };
-  }, [db]);
+  }, [on, db, say]);
 
-  // never over a half-typed payment: it waits until that sheet is closed
+  // never over a half-typed payment or a message still being read
   useEffect(() => {
-    if (!u.promptOpen) mine.current = false;
-    else if (!busy && mine.current)
-      closePrompt(); // it was open and I closed it
-    else if (!busy) {
-      mine.current = true;
+    if (on && u.ask && free) {
+      asked();
       ui.open('update');
     }
-  }, [u.promptOpen, busy, ui]);
+  }, [on, u.ask, free, ui]);
 
   if (u.phase !== 'downloading') return null;
   return (

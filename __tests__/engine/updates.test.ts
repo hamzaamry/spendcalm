@@ -16,7 +16,7 @@ test('only a published vX.Y.Z release with an APK counts', () => {
     { name: 'spendcalm-1.2.0.apk', browser_download_url: 'apk' },
   ];
   const ok = { tag_name: 'v1.2.0', draft: false, prerelease: false, assets };
-  expect(parseLatest(ok)).toEqual({ version: '1.2.0', apkUrl: 'apk' });
+  expect(parseLatest(ok)).toEqual({ version: '1.2.0', apkUrl: 'apk', news: [] });
   for (const bad of [
     null,
     {},
@@ -35,4 +35,12 @@ test('a check is due once a day, after a failure, or when the clock went back', 
   expect(isCheckDue(now - 23 * hour, now)).toBe(false);
   expect(isCheckDue(now - 24 * hour, now)).toBe(true);
   expect(isCheckDue(now + hour, now)).toBe(true);
+});
+
+test('what is new: the first three changes a user can notice, without the technical parts', () => {
+  const body =
+    '## What changed in 1.2.0\r\n\r\n### Features\r\n- feat(app): rebuild the app (#12)\r\n- feat!: hide amounts\r\n\r\n### Fixes\r\n- fix(money): keep (all) debts right (#9)\r\n- improve: faster start\r\n\r\n### Other\r\n- ci(release): by hand (#8)\r\n';
+  const r = { tag_name: 'v1.2.0', body, assets: [{ name: 'a.apk', browser_download_url: 'apk' }] };
+  expect(parseLatest(r)?.news).toEqual(['Rebuild the app', 'Hide amounts', 'Keep (all) debts right']);
+  expect(parseLatest({ ...r, body: '- ci: x\nhello' })?.news).toEqual([]);
 });
