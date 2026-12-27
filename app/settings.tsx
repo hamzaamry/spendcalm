@@ -4,6 +4,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useMoney, useStore } from '../src/state/Store';
 import { autoBackup, exportBackup, pickBackup, pickBackupFolder } from '../src/system/backup';
 import { askPermission } from '../src/system/notifications';
+import { checkForUpdate, installedVersion, reopenPrompt, useUpdate } from '../src/system/updates';
 import { nth, short } from '../src/ui/date';
 import { useUi } from '../src/ui/Host';
 import { Dot, Head, Icon, Line, Mute, Panel, Round, Row, Switch, Tap, Txt, useFmt } from '../src/ui/kit';
@@ -19,7 +20,7 @@ export function useRestore() {
 }
 
 function Settings() {
-  const m = useMoney(), { settings: s, setSetting, say, refresh } = useStore(), { T } = useFmt(), ui = useUi(), db = useSQLiteContext(), restore = useRestore();
+  const m = useMoney(), { settings: s, setSetting, say, refresh } = useStore(), { T } = useFmt(), ui = useUi(), db = useSQLiteContext(), restore = useRestore(), { phase } = useUpdate();
   const reminder = async (key: string) => {
     const on = s[key] !== '1';
     if (on && !(await askPermission())) return say('Notifications are off for this app in Android settings.');
@@ -33,7 +34,13 @@ function Settings() {
   };
   const tryIt = async (fn: () => Promise<unknown>, ok?: string) => { try { await fn(); if (ok) say(ok); } catch (e) { const x = String((e as Error)?.message ?? e); if (!/cancel/i.test(x)) say(`That didn't work: ${x}`); } };
   const folder = () => tryIt(async () => { await pickBackupFolder(db); await autoBackup(db, true); await refresh(); }, 'Saved. A new copy goes there every week.');
-  const toggle = (key: string, title: string, sub: string, go: () => unknown) => <Tap flat onPress={go} accessibilityRole="switch" accessibilityState={{ checked: s[key] === '1' }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}><Txt style={{ flex: 1 }}><Txt w={600}>{title}</Txt>{'\n'}<Mute>{sub}</Mute></Txt><Switch on={s[key] === '1'} /></Tap>;
+  const toggle = (key: string, title: string, sub: string, go: () => unknown, on = s[key] === '1') => <Tap flat onPress={go} accessibilityRole="switch" accessibilityState={{ checked: on }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}><Txt style={{ flex: 1 }}><Txt w={600}>{title}</Txt>{'\n'}<Mute>{sub}</Mute></Txt><Switch on={on} /></Tap>;
+  const check = async () => {
+    if (phase === 'ready') return reopenPrompt();
+    if (phase === 'downloading') return;
+    const r = await checkForUpdate(db);
+    if (r !== 'new') say(r === 'current' ? 'You have the latest version.' : "Couldn't check. Are you online?");
+  };
   const link = (title: string, sub: string, go: () => unknown) => <Row title={title} sub={sub} right={<Icon name="fwd" />} onPress={go} />;
   return (
     <>
@@ -50,11 +57,16 @@ function Settings() {
         {toggle('remind_bills', 'Before an automatic payment', 'A reminder the day before', () => reminder('remind_bills'))}
         {toggle('app_lock', 'Lock the app', 'Fingerprint or screen lock', lock)}
       </Panel>
-      <Panel><Head title="My data" />
+      <Panel style={{ marginBottom: 8 }}><Head title="My data" />
         {link('Weekly copy', s.backup_dir ? (s.last_backup ? `On, last one ${short(s.last_backup)}` : 'On') : 'Pick a folder and it saves itself', folder)}
         {!!s.backup_error && <Mute c={C.or}>The last copy failed. Choose the folder again.</Mute>}
         {link('Save a copy', 'Keep your data in a file', () => tryIt(() => exportBackup(db)))}
         {link('Bring back a copy', 'From a file', restore)}
+      </Panel>
+      <Panel><Head title="About" />
+        <Row title="Version" right={<Mute>{installedVersion}</Mute>} />
+        {link('Check for updates', { idle: 'Ask GitHub now', available: 'Ask GitHub now', downloading: 'Downloading…', ready: 'Ready to install' }[phase], check)}
+        {toggle('update_auto', 'Check by itself', 'Once a day. Nothing about you or your money is sent.', () => setSetting('update_auto', s.update_auto === '0' ? '1' : '0'), s.update_auto !== '0')}
       </Panel>
     </>
   );

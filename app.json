@@ -15,7 +15,8 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.myfinances.app",
-      "blockedPermissions": ["android.permission.READ_MEDIA_IMAGES"]
+      "blockedPermissions": ["android.permission.READ_MEDIA_IMAGES"],
+      "permissions": ["REQUEST_INSTALL_PACKAGES"]
     },
     "plugins": [
       "expo-router",

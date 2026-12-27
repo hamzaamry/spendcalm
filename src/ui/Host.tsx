@@ -13,6 +13,8 @@ type Lifted = { items: { key: string; name: string; y: number }[]; at: number; y
 type Ui = { open: (name: string, arg?: unknown) => void; close: () => void; lift: (l: Lifted) => void; handRef: RefObject<Hand | null>; lifted: boolean };
 export type Hand = { move: (y: number) => void; drop: (keep: boolean) => void };
 const Ctx = createContext<Ui | null>(null);
+/** True while a sheet is open or a section is being moved: nothing else may pop up then. */
+export const Busy = createContext(false);
 export function useUi() { const u = useContext(Ctx); if (!u) throw new Error('useUi outside Host'); return u; }
 
 /** Everything that floats above the screens: the sheet, the short message and the list for moving sections. */
@@ -24,7 +26,7 @@ export function Host({ children, sheets }: { children: ReactNode; sheets: Sheets
   const ui = useMemo(() => ({ open, close, lift: setLifted, handRef, lifted: !!lifted }), [open, close, lifted]);
   return (
     <Ctx.Provider value={ui}>
-      <View style={{ flex: 1, backgroundColor: C.bg }} importantForAccessibility={cur || lifted ? 'no-hide-descendants' : 'auto'}><Mask.Provider value={!!m?.s.hide}>{children}</Mask.Provider></View>
+      <View style={{ flex: 1, backgroundColor: C.bg }} importantForAccessibility={cur || lifted ? 'no-hide-descendants' : 'auto'}><Mask.Provider value={!!m?.s.hide}><Busy.Provider value={!!cur || !!lifted}>{children}</Busy.Provider></Mask.Provider></View>
       {lifted && <Lift key={lifted.y} l={lifted} handRef={handRef} end={() => setLifted(null)} />}
       <Sheet cur={cur} close={close} sheets={sheets} />
       <Message sheet={!!cur} />

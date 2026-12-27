@@ -53,8 +53,9 @@ export function OneBars({ xs, hi, c = C.blue, line = 0 }: { xs: { l: string; v: 
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={xs.map((x) => `${x.l} ${W(x.v)}`).join(', ')}>
       <View style={{ flexDirection: 'row', height: 112, alignItems: 'flex-end', borderBottomWidth: 1, borderColor: C.axis }}>
-        {xs.map((x, i) => <View key={i} style={{ flex: 1, alignItems: 'center' }}><Txt s={11.5} w={i === hi ? 700 : 400} c={i === hi ? C.ink : C.mu} maxFontSizeMultiplier={1.15} style={{ marginBottom: 5 }}>{W(x.v)}</Txt><Col h={(x.v / max) * 86} w={26} c={c} o={i === hi ? 1 : 0.5} /></View>)}
+        {/* behind the bars, so it never crosses a number */}
         {line > 0 && <View style={{ position: 'absolute', left: 0, right: 0, bottom: (line / max) * 86, borderTopWidth: 1.5, borderStyle: 'dashed', borderColor: C.mu }} />}
+        {xs.map((x, i) => <View key={i} style={{ flex: 1, alignItems: 'center' }}><Txt s={11.5} w={i === hi ? 700 : 400} c={i === hi ? C.ink : C.mu} maxFontSizeMultiplier={1.15} style={{ marginBottom: 5, paddingHorizontal: 3, backgroundColor: C.s1 }}>{W(x.v)}</Txt><Col h={(x.v / max) * 86} w={26} c={c} o={i === hi ? 1 : 0.5} /></View>)}
       </View>
       <View style={{ flexDirection: 'row', marginTop: 7 }}>{xs.map((x, i) => <Txt key={i} s={11.5} w={i === hi ? 700 : 400} c={i === hi ? C.ink : C.mu} maxFontSizeMultiplier={1.15} style={{ flex: 1, textAlign: 'center' }}>{x.l}</Txt>)}</View>
     </View>

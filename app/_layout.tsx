@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { migrate } from '../src/db/schema';
 import { SHEETS } from '../src/sheets';
+import { Updates } from '../src/sheets/update';
 import { StoreProvider, useStore } from '../src/state/Store';
 import { LockGate } from '../src/system/lock';
 import { Host } from '../src/ui/Host';
@@ -29,6 +30,7 @@ export default function RootLayout() {
               <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
               <Stack.Screen name="setup" options={{ animation: 'fade' }} />
             </Stack>
+            <Updates />
           </Host>
         </Ready>
       </StoreProvider>

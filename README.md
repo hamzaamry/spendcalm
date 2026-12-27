@@ -23,7 +23,9 @@ Currency is the Tunisian dinar (TND, 3 decimals). There's no multi-currency supp
 
 ## Privacy
 
-Everything stays on the phone in a local SQLite database. No accounts, no server, no analytics, no bank sync. Nothing leaves the device unless you export a backup yourself. Card numbers are optional: they are kept outside the database, encrypted with a key that stays on the phone, shown only after a fingerprint or screen lock, and never part of a backup.
+Everything stays on the phone in a local SQLite database. No accounts, no server, no analytics, no bank sync. Your data doesn't leave the device unless you export a backup yourself. Card numbers are optional: they are kept outside the database, encrypted with a key that stays on the phone, shown only after a fingerprint or screen lock, and never part of a backup.
+
+The app makes one kind of network request: once a day it asks GitHub for the latest version, and it downloads the update if you accept it. It sends nothing about you or your money, but GitHub sees the phone's IP address, as with any request. Turn the daily check off in **Settings -> About**.
 
 ## Stack
 
@@ -44,6 +46,10 @@ Release APK: `npx expo prebuild -p android`, then `cd android && ./gradlew assem
 Pull request titles look like `type(scope): what changed`, and the type sets the next version: `feat` is a minor, `fix`, `improve`, `perf` and `revert` are a patch, `!` before the colon is a major, anything else doesn't release. Releases are manual for now: **Actions -> Release -> Run workflow** releases what is pending. The signed APK is on the [releases page](https://github.com/hamzaamry/spendcalm/releases).
 
 A local release build uses the key described in `~/.config/spendcalm/keystore.properties`, or the debug key without it. An app signed with one key can't be updated by an APK signed with another.
+
+### Updates
+
+When a new version is out, the app offers to download it, then opens Android's installer for you to confirm. The first time, Android also asks you to allow installs from spendcalm. Your data stays. **Settings -> About** shows the installed version and checks on demand. Versions before this feature (1.1.0 and older) have to be updated by hand once.
 
 ## Layout
 
