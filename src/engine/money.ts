@@ -2,8 +2,17 @@ import type { Millimes } from './types';
 
 /** 13200 → "13.2": no zeros at the end. */
 export function formatTND(m: Millimes): string {
-  const abs = Math.abs(Math.round(m)), frac = String(abs % 1000).padStart(3, '0').replace(/0+$/, '');
-  return (m < 0 && abs ? '-' : '') + Math.floor(abs / 1000).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (frac && '.' + frac);
+  const abs = Math.abs(Math.round(m));
+  const frac = String(abs % 1000)
+    .padStart(3, '0')
+    .replace(/0+$/, '');
+  return (
+    (m < 0 && abs ? '-' : '') +
+    Math.floor(abs / 1000)
+      .toString()
+      .replace(/\B(?=(\d{3})+(?!\d))/g, ',') +
+    (frac && '.' + frac)
+  );
 }
 
 /** Millimes as editable text ("12.5"); empty for 0 so the placeholder shows. */
@@ -12,7 +21,8 @@ export const toInput = (m?: Millimes): string => (m ? String(m / 1000) : '');
 /** "12,5" / "12.500" / "3,200.000" → millimes; null for empty, zero, negative, >3 decimals, garbage, or an ambiguous "3,200". */
 export function parseAmount(input: string): Millimes | null {
   let t = input.trim();
-  if (/^\d{1,3}(,\d{3})+\.\d{0,3}$|^\d{1,3}(,\d{3}){2,}$/.test(t)) t = t.replace(/,/g, ''); // grouped, as formatTND shows it
+  if (/^\d{1,3}(,\d{3})+\.\d{0,3}$|^\d{1,3}(,\d{3}){2,}$/.test(t))
+    t = t.replace(/,/g, ''); // grouped, as formatTND shows it
   else if (/^[1-9]\d{0,2},\d{3}$/.test(t)) return null; // thousands or decimals? don't guess by a factor of 1000
   const match = /^(\d+)(?:[.,](\d{0,3}))?$/.exec(t);
   if (!match) return null;

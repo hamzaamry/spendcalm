@@ -26,23 +26,38 @@ const IDLE: State = { phase: 'idle', promptOpen: false, progress: 0, version: ''
 
 let state = IDLE;
 const listeners = new Set<() => void>();
-const set = (s: Partial<State>) => { state = { ...state, ...s }; listeners.forEach((l) => l()); };
-const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+const set = (s: Partial<State>) => {
+  state = { ...state, ...s };
+  listeners.forEach((l) => l());
+};
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
 export const getUpdate = () => state;
 export const useUpdate = () => useSyncExternalStore(subscribe, getUpdate);
 
 const downloadBusy = () => state.phase === 'downloading' || state.phase === 'ready';
 const saveLastCheck = (db: SQLiteDatabase, ms: number) =>
-  serial(() => store.setSetting(db, 'update_last_check', String(ms))).catch((e) => console.warn('[updates]', e));
+  serial(() => store.setSetting(db, 'update_last_check', String(ms))).catch((e) =>
+    console.warn('[updates]', e),
+  );
 
 async function fetchLatest() {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(LATEST, { headers: { Accept: 'application/vnd.github+json' }, signal: abort.signal });
+    const res = await fetch(LATEST, {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: abort.signal,
+    });
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
     return parseLatest(await res.json());
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Ask GitHub for a newer version and offer it. Never throws; a failed check isn't remembered, so it is tried again. */
@@ -65,7 +80,12 @@ export async function checkForUpdate(db: SQLiteDatabase): Promise<'new' | 'curre
 export async function checkIfDue(db: SQLiteDatabase) {
   if (__DEV__ || state.phase !== 'idle') return;
   const s = await store.getSettings(db);
-  if (s.onboarded === '1' && s.update_auto !== '0' && isCheckDue(Number(s.update_last_check) || 0, Date.now())) await checkForUpdate(db);
+  if (
+    s.onboarded === '1' &&
+    s.update_auto !== '0' &&
+    isCheckDue(Number(s.update_last_check) || 0, Date.now())
+  )
+    await checkForUpdate(db);
 }
 
 export async function startDownload(db: SQLiteDatabase) {
@@ -75,7 +95,9 @@ export async function startDownload(db: SQLiteDatabase) {
     const target = new File(Paths.cache, 'spendcalm-update.apk');
     if (target.exists) target.delete();
     const done = await File.createDownloadTask(state.apkUrl, target, {
-      onProgress: ({ bytesWritten, totalBytes }) => { if (totalBytes > 0) set({ progress: bytesWritten / totalBytes }); },
+      onProgress: ({ bytesWritten, totalBytes }) => {
+        if (totalBytes > 0) set({ progress: bytesWritten / totalBytes });
+      },
     }).downloadAsync();
     if (!done) throw new Error('The download did not finish');
     set({ phase: 'ready', file: done.contentUri, promptOpen: true });
@@ -89,9 +111,15 @@ export async function startDownload(db: SQLiteDatabase) {
 /** Android's installer takes over and asks to confirm. The prompt stays open under it, for a cancel or the first-time permission screen. */
 export async function installUpdate() {
   if (state.phase !== 'ready') return;
-  await startActivityAsync('android.intent.action.VIEW', { data: state.file, type: 'application/vnd.android.package-archive', flags: GRANT_READ });
+  await startActivityAsync('android.intent.action.VIEW', {
+    data: state.file,
+    type: 'application/vnd.android.package-archive',
+    flags: GRANT_READ,
+  });
 }
 
 /** "Not now" drops the offer; "Later" keeps the download. */
 export const closePrompt = () => set(state.phase === 'available' ? IDLE : { promptOpen: false });
-export const reopenPrompt = () => { if (state.phase === 'ready') set({ promptOpen: true }); };
+export const reopenPrompt = () => {
+  if (state.phase === 'ready') set({ promptOpen: true });
+};

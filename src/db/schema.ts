@@ -63,8 +63,14 @@ export const migrate = (db: SQLiteDatabase) => serial(() => migrateNow(db));
 async function migrateNow(db: SQLiteDatabase) {
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   const version = row?.user_version ?? 0;
-  if (version >= 2 && !(await db.getFirstAsync("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'goals'"))) {
-    await db.withTransactionAsync(async () => { await db.execAsync(STEPS[1]); await addPlanDeltaColumn(db); });
+  if (
+    version >= 2 &&
+    !(await db.getFirstAsync("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'goals'"))
+  ) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(STEPS[1]);
+      await addPlanDeltaColumn(db);
+    });
   }
   for (let v = version; v < STEPS.length; v++) {
     await db.withTransactionAsync(async () => {
@@ -77,5 +83,6 @@ async function migrateNow(db: SQLiteDatabase) {
 
 async function addPlanDeltaColumn(db: SQLiteDatabase) {
   const cols = await db.getAllAsync<{ name: string }>('PRAGMA table_info(transactions)');
-  if (!cols.some((c) => c.name === 'plan_delta')) await db.execAsync('ALTER TABLE transactions ADD COLUMN plan_delta INTEGER');
+  if (!cols.some((c) => c.name === 'plan_delta'))
+    await db.execAsync('ALTER TABLE transactions ADD COLUMN plan_delta INTEGER');
 }

@@ -8,19 +8,30 @@ import { C } from '../ui/theme';
 
 const unlock = async () => {
   // phone lock removed since app lock was turned on: never lock the owner out of their own data
-  if ((await LocalAuthentication.getEnrolledLevelAsync()) === LocalAuthentication.SecurityLevel.NONE) return true;
-  return (await LocalAuthentication.authenticateAsync({ promptMessage: 'Unlock spendcalm', disableDeviceFallback: false })).success;
+  if ((await LocalAuthentication.getEnrolledLevelAsync()) === LocalAuthentication.SecurityLevel.NONE)
+    return true;
+  return (
+    await LocalAuthentication.authenticateAsync({
+      promptMessage: 'Unlock spendcalm',
+      disableDeviceFallback: false,
+    })
+  ).success;
 };
 
 /** Runs `fn` when I come back after more than a minute. Shorter trips are me, pasting in the browser. */
 export function useAway(fn: () => void) {
   const go = useRef(fn);
-  useEffect(() => { go.current = fn; });
+  useEffect(() => {
+    go.current = fn;
+  });
   useEffect(() => {
     let left = 0;
     const sub = AppState.addEventListener('change', (st) => {
       if (st === 'background') left = Date.now();
-      else if (st === 'active') { if (left && Date.now() - left > 60_000) go.current(); left = 0; }
+      else if (st === 'active') {
+        if (left && Date.now() - left > 60_000) go.current();
+        left = 0;
+      }
     });
     return () => sub.remove();
   }, []);
@@ -28,33 +39,59 @@ export function useAway(fn: () => void) {
 
 /** Asks every time. Without a phone lock nothing is protected, so there it refuses. */
 export async function isMe(promptMessage: string) {
-  if ((await LocalAuthentication.getEnrolledLevelAsync()) === LocalAuthentication.SecurityLevel.NONE) throw new Say('Set up a fingerprint or screen lock on the phone first.');
+  if ((await LocalAuthentication.getEnrolledLevelAsync()) === LocalAuthentication.SecurityLevel.NONE)
+    throw new Say('Set up a fingerprint or screen lock on the phone first.');
   return (await LocalAuthentication.authenticateAsync({ promptMessage })).success;
 }
 
 /** Fingerprint (or phone PIN) at cold start and after a minute in the background. */
 export function LockGate({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  const [locked, setLocked] = useState(enabled), [opened, setOpened] = useState(!enabled);
+  const [locked, setLocked] = useState(enabled);
+  const [opened, setOpened] = useState(!enabled);
   const asking = useRef(false);
-  useAway(() => { if (enabled) setLocked(true); });
+  useAway(() => {
+    if (enabled) setLocked(true);
+  });
 
   const ask = async () => {
     if (asking.current) return;
     asking.current = true;
-    try { if (await unlock()) { setLocked(false); setOpened(true); } } finally { asking.current = false; }
+    try {
+      if (await unlock()) {
+        setLocked(false);
+        setOpened(true);
+      }
+    } finally {
+      asking.current = false;
+    }
   };
-  useEffect(() => { if (enabled && locked) ask().catch((e) => console.warn('[lock]', e)); }, [enabled, locked]);
+  useEffect(() => {
+    if (enabled && locked) ask().catch((e) => console.warn('[lock]', e));
+  }, [enabled, locked]);
 
   const shut = enabled && locked;
   return (
     <>
       {/* what I was typing stays there behind the lock */}
-      {(opened || !enabled) && <View style={{ flex: 1 }} importantForAccessibility={shut ? 'no-hide-descendants' : 'auto'}>{children}</View>}
+      {(opened || !enabled) && (
+        <View style={{ flex: 1 }} importantForAccessibility={shut ? 'no-hide-descendants' : 'auto'}>
+          {children}
+        </View>
+      )}
       {shut && (
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', padding: 32 }]}>
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', padding: 32 },
+          ]}
+        >
           <Lock color={C.mu} size={40} />
-          <Txt w={600} s={19} style={{ marginVertical: 14 }}>spendcalm is locked</Txt>
-          <View style={{ alignSelf: 'stretch' }}><Cta label="Unlock" onPress={ask} /></View>
+          <Txt w={600} s={19} style={{ marginVertical: 14 }}>
+            spendcalm is locked
+          </Txt>
+          <View style={{ alignSelf: 'stretch' }}>
+            <Cta label="Unlock" onPress={ask} />
+          </View>
         </View>
       )}
     </>

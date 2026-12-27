@@ -5,10 +5,17 @@ const DAY = 86_400_000;
 const parse = (d: ISODate) => d.split('-').map(Number) as [number, number, number];
 const fmt = (y: number, m: number, d: number) =>
   `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-const toNum = (d: ISODate) => { const [y, m, dd] = parse(d); return Date.UTC(y, m - 1, dd) / DAY; };
-const fromNum = (n: number) => { const t = new Date(n * DAY); return fmt(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); };
+const toNum = (d: ISODate) => {
+  const [y, m, dd] = parse(d);
+  return Date.UTC(y, m - 1, dd) / DAY;
+};
+const fromNum = (n: number) => {
+  const t = new Date(n * DAY);
+  return fmt(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
+};
 
-export const todayISO = (now = new Date()): ISODate => fmt(now.getFullYear(), now.getMonth() + 1, now.getDate());
+export const todayISO = (now = new Date()): ISODate =>
+  fmt(now.getFullYear(), now.getMonth() + 1, now.getDate());
 export const addDays = (d: ISODate, n: number): ISODate => fromNum(toNum(d) + n);
 /** Real calendar date in YYYY-MM-DD: rejects 2026-13-45. */
 export const isValidDate = (d: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(d) && addDays(d, 0) === d;

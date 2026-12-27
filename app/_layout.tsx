@@ -1,4 +1,10 @@
-import { HankenGrotesk_400Regular, HankenGrotesk_500Medium, HankenGrotesk_600SemiBold, HankenGrotesk_700Bold, useFonts } from '@expo-google-fonts/hanken-grotesk';
+import {
+  HankenGrotesk_400Regular,
+  HankenGrotesk_500Medium,
+  HankenGrotesk_600SemiBold,
+  HankenGrotesk_700Bold,
+  useFonts,
+} from '@expo-google-fonts/hanken-grotesk';
 import { Stack } from 'expo-router';
 import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
@@ -17,7 +23,12 @@ import { C } from '../src/ui/theme';
 const Blank = () => <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
 export default function RootLayout() {
-  const [loaded, failed] = useFonts({ HankenGrotesk_400Regular, HankenGrotesk_500Medium, HankenGrotesk_600SemiBold, HankenGrotesk_700Bold });
+  const [loaded, failed] = useFonts({
+    HankenGrotesk_400Regular,
+    HankenGrotesk_500Medium,
+    HankenGrotesk_600SemiBold,
+    HankenGrotesk_700Bold,
+  });
   if (!loaded && !failed) return <Blank />;
   // db file keeps its old name: renaming it would lose existing data
   return (
@@ -26,7 +37,13 @@ export default function RootLayout() {
         <StatusBar style="light" />
         <Ready>
           <Host sheets={SHEETS}>
-            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: reduced() ? 'none' : 'slide_from_right' }}>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: C.bg },
+                animation: reduced() ? 'none' : 'slide_from_right',
+              }}
+            >
               <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
               <Stack.Screen name="setup" options={{ animation: 'fade' }} />
             </Stack>

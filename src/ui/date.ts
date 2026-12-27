@@ -1,7 +1,20 @@
 import { weekday } from '../engine/core';
 import type { ISODate } from '../engine/types';
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 export const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const WD = WEEK.map((d) => d.slice(0, 3));
 export const dd = (d: ISODate) => +d.slice(8);
@@ -14,4 +27,5 @@ export const short = (d: ISODate) => `${dd(d)} ${month(d)}`;
 export const long = (d: ISODate) => `${dd(d)} ${full(d)}`;
 /** "Jan 2027" */
 export const monthYear = (d: ISODate) => `${month(d)} ${d.slice(0, 4)}`;
-export const nth = (n: number) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+export const nth = (n: number) =>
+  n + (n % 100 > 10 && n % 100 < 14 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'));

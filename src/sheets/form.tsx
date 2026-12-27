@@ -15,35 +15,74 @@ export function typed(t: string | undefined): Millimes {
   if (!x) return 0;
   const m = parseAmount(x);
   if (m !== null) return m;
-  if (/^[1-9]\d{0,2},\d{3}$/.test(x)) throw new Say(`Is that ${x.replace(',', '')} or ${formatTND(+x.replace(',', ''))}? Type it without the comma.`);
+  if (/^[1-9]\d{0,2},\d{3}$/.test(x))
+    throw new Say(
+      `Is that ${x.replace(',', '')} or ${formatTND(+x.replace(',', ''))}? Type it without the comma.`,
+    );
   if (/^0*[.,]?0*$/.test(x)) return 0;
   throw new Say('Type an amount, like 13.2');
 }
 /** The same, while still typing: never complains. */
-export const soft = (t: string | undefined) => { try { return typed(t); } catch { return 0; } };
+export const soft = (t: string | undefined) => {
+  try {
+    return typed(t);
+  } catch {
+    return 0;
+  }
+};
 
 /** The inside of a sheet: scrolling content, then the preview and the buttons that always stay in reach. */
 export function Body({ children, foot }: { children: ReactNode; foot?: ReactNode }) {
   const low = useSafeAreaInsets().bottom;
   return (
     <>
-      <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 12 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>{children}</ScrollView>
+      <ScrollView
+        style={{ flexGrow: 0, flexShrink: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 12 }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {children}
+      </ScrollView>
       <View style={{ paddingHorizontal: 18, paddingBottom: low + 8 }}>{foot}</View>
     </>
   );
 }
-export const Hint = ({ children }: { children: string }) => <View style={{ marginTop: 6, paddingLeft: 11, borderLeftWidth: 2, borderColor: C.gr }}><Txt s={14} c="#cfe9dc">{children}</Txt></View>;
+export const Hint = ({ children }: { children: string }) => (
+  <View style={{ marginTop: 6, paddingLeft: 11, borderLeftWidth: 2, borderColor: C.gr }}>
+    <Txt s={14} c="#cfe9dc">
+      {children}
+    </Txt>
+  </View>
+);
 
 export type Extra = { label: string; red?: boolean; go: (m: Money) => string };
 /** Buttons of a form. `go` runs on a copy of my money: first to preview the result, then for real. */
-export function Save({ label = 'Save', go, preview, extra = [], done }: { label?: string; go: (m: Money) => string; preview?: string; extra?: Extra[]; done?: () => void }) {
-  const { act } = useStore(), ui = useUi();
-  const run = async (fn: Extra['go']) => { if (await act(fn)) (done ?? ui.close)(); };
+export function Save({
+  label = 'Save',
+  go,
+  preview,
+  extra = [],
+  done,
+}: {
+  label?: string;
+  go: (m: Money) => string;
+  preview?: string;
+  extra?: Extra[];
+  done?: () => void;
+}) {
+  const { act } = useStore();
+  const ui = useUi();
+  const run = async (fn: Extra['go']) => {
+    if (await act(fn)) (done ?? ui.close)();
+  };
   return (
     <>
       {!!preview && <Hint>{preview}</Hint>}
       <Cta label={label} onPress={() => run(go)} />
-      {extra.map((x) => <Quiet key={x.label} label={x.label} red={x.red} onPress={() => run(x.go)} />)}
+      {extra.map((x) => (
+        <Quiet key={x.label} label={x.label} red={x.red} onPress={() => run(x.go)} />
+      ))}
       <Quiet label="Cancel" onPress={ui.close} />
     </>
   );
@@ -51,8 +90,16 @@ export function Save({ label = 'Save', go, preview, extra = [], done }: { label?
 /** My money as it would be after `go`; null while the form isn't complete. */
 export function useTry(m: Money, go: (m: Money) => string, on: unknown): Money | null {
   const held = JSON.stringify(on); // what the form holds
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `go` only changes when that does
-  return useMemo(() => { const n = m.copy(); try { go(n); return n; } catch { return null; } }, [m, held]);
+  return useMemo(() => {
+    const n = m.copy();
+    try {
+      go(n);
+      return n;
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `go` only changes when that does
+  }, [m, held]);
 }
 export const change = (l: string, a: Millimes, b: Millimes) => (a === b ? '' : `${l}: ${tnd(a)} → ${tnd(b)}`);
 
@@ -60,14 +107,39 @@ type From = { cards?: boolean; nofood?: boolean; to?: boolean };
 /** Everywhere money can come from (or go to). */
 export function places(m: Money, o: From = {}): Option[] {
   return [
-    ...m.pool().filter((c) => !(o.nofood && c.type === 'food')).map((c): Option => [`c:${c.id}`, c.name, tnd(m.cFree(c)) + (c.type === 'food' ? ' for food' : ' free')]),
-    ...(o.cards ? [] : [
-      ...m.s.jobs.filter((j) => (j.kind === 'pot' || (o.nofood && j.kind === 'basket')) && (o.to || j.held > 0)).map((j): Option => [`p:${j.id}`, j.name, `${tnd(j.held)} ${j.kind === 'pot' ? 'saved up' : 'in basket'}`]),
-      ...m.s.goals.filter((g) => o.to || g.saved > 0).map((g): Option => [`g:${g.id}`, g.name, `${tnd(g.saved)} saved`]),
-      ...(m.s.cards.some((c) => c.type === 'save') && (o.to || m.s.loose > 0) ? [['l:', 'Savings', `${tnd(m.s.loose)} not in a goal`] as Option] : []),
-    ]),
+    ...m
+      .pool()
+      .filter((c) => !(o.nofood && c.type === 'food'))
+      .map((c): Option => [
+        `c:${c.id}`,
+        c.name,
+        tnd(m.cFree(c)) + (c.type === 'food' ? ' for food' : ' free'),
+      ]),
+    ...(o.cards
+      ? []
+      : [
+          ...m.s.jobs
+            .filter((j) => (j.kind === 'pot' || (o.nofood && j.kind === 'basket')) && (o.to || j.held > 0))
+            .map((j): Option => [
+              `p:${j.id}`,
+              j.name,
+              `${tnd(j.held)} ${j.kind === 'pot' ? 'saved up' : 'in basket'}`,
+            ]),
+          ...m.s.goals
+            .filter((g) => o.to || g.saved > 0)
+            .map((g): Option => [`g:${g.id}`, g.name, `${tnd(g.saved)} saved`]),
+          ...(m.s.cards.some((c) => c.type === 'save') && (o.to || m.s.loose > 0)
+            ? [['l:', 'Savings', `${tnd(m.s.loose)} not in a goal`] as Option]
+            : []),
+        ]),
   ];
 }
-export const firstCard = (m: Money) => { const c = m.pool()[0]; return (c ? `c:${c.id}` : '') as Key; };
+export const firstCard = (m: Money) => {
+  const c = m.pool()[0];
+  return (c ? `c:${c.id}` : '') as Key;
+};
 /** "30TND from Pluxee, 5TND from Attijari. " when one card isn't enough. */
-export const split = (m: Money, mv: Move[]) => { const cs = mv.filter((x) => x[0][0] === 'c'); return cs.length > 1 ? `${cs.map((x) => `${tnd(-x[1])} from ${m.nm(x[0])}`).join(', ')}. ` : ''; };
+export const split = (m: Money, mv: Move[]) => {
+  const cs = mv.filter((x) => x[0][0] === 'c');
+  return cs.length > 1 ? `${cs.map((x) => `${tnd(-x[1])} from ${m.nm(x[0])}`).join(', ')}. ` : '';
+};

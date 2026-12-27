@@ -8,6 +8,7 @@ module.exports = defineConfig([
     rules: {
       'react/no-unescaped-entities': 'off', // about HTML; quotes are fine in <Text>
       'react-hooks/exhaustive-deps': 'error',
+      'one-var': ['error', 'never'], // one declaration per line reads top to bottom
     },
   },
   {

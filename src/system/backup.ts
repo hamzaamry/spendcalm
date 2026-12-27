@@ -14,7 +14,10 @@ export async function exportBackup(db: SQLiteDatabase) {
   if (f.exists) f.delete();
   f.create();
   await f.write(buildBackup(await serial(() => store.dumpAll(db))));
-  await Sharing.shareAsync(f.uri, { mimeType: 'application/json', dialogTitle: 'Save your spendcalm backup' });
+  await Sharing.shareAsync(f.uri, {
+    mimeType: 'application/json',
+    dialogTitle: 'Save your spendcalm backup',
+  });
 }
 
 /** Pick a backup file and validate it. Restoring is the caller's job (after a confirm). */
@@ -35,10 +38,13 @@ export async function pickBackupFolder(db: SQLiteDatabase) {
 // one backup at a time: a refresh (e.g. returning from the folder picker) can fire while a forced one runs
 let running: Promise<boolean> | null = null;
 export function autoBackup(db: SQLiteDatabase, force = false) {
-  running = (running ?? Promise.resolve(false)).catch(() => false).then(() => autoBackupNow(db, force)).catch(async (e) => {
-    await serial(() => store.setSetting(db, 'backup_error', String((e as Error)?.message ?? e))); // shown in Settings
-    throw e;
-  });
+  running = (running ?? Promise.resolve(false))
+    .catch(() => false)
+    .then(() => autoBackupNow(db, force))
+    .catch(async (e) => {
+      await serial(() => store.setSetting(db, 'backup_error', String((e as Error)?.message ?? e))); // shown in Settings
+      throw e;
+    });
   return running;
 }
 async function autoBackupNow(db: SQLiteDatabase, force: boolean) {
