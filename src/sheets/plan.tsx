@@ -17,7 +17,7 @@ export function BasketForm({ arg }: { arg?: string }) {
   if (arg && !o) return <Gone />;
   const free = n ? change('Free this month', m.free(), n.free()) : '';
   return (
-    <Body foot={<Save go={go} preview={free && `${free}. ${change('A day', m.allow(), n!.allow())}`} extra={o ? [{ label: 'Remove it', red: true, go: (x) => x.delJob(o.id) }] : []} />}>
+    <Body foot={<Save go={go} preview={free ? `${free}. ${change('A day', m.allow(), n!.allow())}` : ''} extra={o ? [{ label: 'Remove it', red: true, go: (x) => x.delJob(o.id) }] : []} />}>
       <H>{o ? 'Edit basket' : 'New basket'}</H>
       <Field label="Name" placeholder="Going out, groceries…" value={f.name} onChangeText={(name) => setF((x) => ({ ...x, name }))} />
       <Field label="How much each month, in TND" placeholder="100" keyboardType="decimal-pad" value={f.amt} onChangeText={(amt) => setF((x) => ({ ...x, amt }))} />
@@ -56,7 +56,7 @@ export function JobForm({ arg }: { arg?: string }) {
           <Label>When</Label>
           <Chips value={f.freq} options={[['month', 'Every month'], ['week', 'Some days of the week']]} onChange={(freq) => set({ freq: freq as 'month' })} />
           {f.freq === 'month' ? <Field label="Day of the month" placeholder="5" keyboardType="number-pad" maxLength={2} value={f.day} onChangeText={(day) => set({ day })} />
-            : <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>{WD.map((w, i) => <Chip key={w} tight label={w} on={f.days.includes(i + 1)} onPress={() => set({ days: f.days.includes(i + 1) ? f.days.filter((d) => d !== i + 1) : [...f.days, i + 1].sort() })} />)}</View>}
+            : <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>{WD.map((w, i) => <Chip key={w} tight label={w} on={f.days.includes(i + 1)} onPress={() => set({ days: f.days.includes(i + 1) ? f.days.filter((d) => d !== i + 1) : [...f.days, i + 1].sort((a, b) => a - b) })} />)}</View>}
         </>
       )}
       <Label>From</Label>

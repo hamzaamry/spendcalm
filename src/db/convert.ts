@@ -55,7 +55,7 @@ export async function convertOld(db: SQLiteDatabase, today: ISODate): Promise<St
   const debtIds = new Set(s.debts.map((d) => d.id));
 
   // months so far, from the first entry
-  const first = [txs[txs.length - 1]?.date ?? ran, set.first_period_start ?? ran].sort()[0];
+  const oldest = txs[txs.length - 1]?.date ?? ran, begun = set.first_period_start ?? ran, first = oldest < begun ? oldest : begun;
   let p = periodFor(ran, payDay); const starts = [p.start];
   while (starts[0] > first && starts.length < 240) { p = periodFor(addDays(starts[0], -1), payDay); starts.unshift(p.start); }
   if (set.first_period_start && starts.length === 1 && set.first_period_start > starts[0]) starts[0] = set.first_period_start;

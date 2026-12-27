@@ -43,7 +43,7 @@ export function LockGate({ enabled, children }: { enabled: boolean; children: Re
     asking.current = true;
     try { if (await unlock()) { setLocked(false); setOpened(true); } } finally { asking.current = false; }
   };
-  useEffect(() => { if (enabled && locked) ask(); }, [enabled, locked]);
+  useEffect(() => { if (enabled && locked) ask().catch((e) => console.warn('[lock]', e)); }, [enabled, locked]);
 
   const shut = enabled && locked;
   return (

@@ -100,7 +100,7 @@ export function aboutMe(m: Money) {
   return {
     average, months: average ? m.sav() / average : 0, spends: f.earned ? f.spent / f.earned : null, fixed, fixedShare: s.salary ? fixed / s.salary : null, owe: f.owe, oweShare: s.salary ? f.owe / s.salary : null,
     first, days, normal: sum(px, (t) => t.a) / days, freeDays: days - new Set(px.map((t) => t.d)).size, week, top: week.indexOf(Math.max(...week)),
-    often: [...count].sort((a, b) => b[1] - a[1])[0], biggest: px.reduce((a, t) => (t.a > a.a ? t : a)),
+    often: [...count].sort((a, b) => b[1] - a[1])[0], biggest: px.reduce((a, t) => (t.a > a.a ? t : a), px[0]),
     // an entry counts once, in the first group it fits
     versus: lastTotal ? INS.map(([name, avg, re]) => { const mine = last.filter((t) => !seen.has(t) && re.test(t.w)); mine.forEach((t) => seen.add(t)); return { name, avg, me: (sum(mine, (t) => t.a) / lastTotal) * 100 }; }) : null,
   };

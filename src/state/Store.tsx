@@ -36,7 +36,7 @@ function useStoreState() {
     const s = await store.getSettings(db), n = cur.current;
     setSettings(s);
     if (!n || s.onboarded !== '1') return;
-    autoBackup(db).catch((e) => { console.warn('[backup]', e); return true; }).then(async (news) => { if (news) setSettings(await store.getSettings(db)); });
+    autoBackup(db).catch((e) => { console.warn('[backup]', e); return true; }).then(async (news) => { if (news) setSettings(await store.getSettings(db)); }).catch((e) => console.warn('[backup]', e));
     scheduleReminders({ daily: s.remind_daily === '1', bills: s.remind_bills === '1', hide: n.s.hide, upcoming: n.upcoming() }).catch((e) => console.warn('[reminders]', e));
   }, [db]);
 

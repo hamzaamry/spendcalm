@@ -256,7 +256,7 @@ export class Money {
     this.need(f.kind !== 'out' || f.freq !== 'week' || f.days?.length, 'Pick at least one day.');
     const j: Job = { id: o?.id ?? newId(), name, amt: f.amt, kind: f.kind, from: f.from, held: 0 };
     if (f.kind === 'pot') { if (f.limit) j.limit = f.limit; j.held = o?.kind === 'pot' ? o.held : f.amt; if (j.limit) j.held = Math.min(j.held, j.limit); }
-    else { j.freq = f.freq ?? 'month'; if (j.freq === 'week') j.days = [...f.days!].sort(); else j.day = Math.min(31, Math.max(1, Math.round(f.day ?? 1))); if (o?.skip) j.skip = o.skip; }
+    else { j.freq = f.freq ?? 'month'; if (j.freq === 'week') j.days = [...f.days!].sort((a, b) => a - b); else j.day = Math.min(31, Math.max(1, Math.round(f.day ?? 1))); if (o?.skip) j.skip = o.skip; }
     if (o) this.s.jobs[this.s.jobs.indexOf(o)] = j; else this.s.jobs.push(j);
     return `${name} saved.`;
   }

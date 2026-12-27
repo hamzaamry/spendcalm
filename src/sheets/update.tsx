@@ -11,7 +11,7 @@ import { Body } from './form';
 export function Update() {
   const [u] = useState(getUpdate), db = useSQLiteContext(), ui = useUi(), ready = u.phase === 'ready'; // keeps its words while it slides away
   return (
-    <Body foot={<><Cta label={ready ? 'Install' : 'Update'} onPress={ready ? installUpdate : () => { startDownload(db); ui.close(); }} /><Quiet label={ready ? 'Later' : 'Not now'} onPress={ui.close} /></>}>
+    <Body foot={<><Cta label={ready ? 'Install' : 'Update'} onPress={ready ? installUpdate : () => { void startDownload(db); ui.close(); }} /><Quiet label={ready ? 'Later' : 'Not now'} onPress={ui.close} /></>}>
       <Say>{ready ? 'Ready to install' : 'Update available'}</Say>
       <Mute style={{ marginTop: 8 }}>{ready ? `spendcalm ${u.version} has downloaded. The app closes while it installs. Your data stays.` : `spendcalm ${u.version} is out. You have ${installedVersion}.`}</Mute>
     </Body>
