@@ -68,7 +68,8 @@ export function Txt({ w = 400, s = 14.5, c = C.ink, style, ...p }: TxtProps) {
           fontFamily: FONT[w],
           fontSize: s,
           color: c,
-          fontVariant: ['tabular-nums'],
+          // the font of the Pluxee card draws a different 1 when digits are all as wide
+          fontVariant: w === 'pluxee' ? [] : ['tabular-nums'],
           includeFontPadding: false,
         },
         style,
@@ -153,7 +154,13 @@ export function Num({
           {text}
         </Txt>
       )}
-      <Txt w={600} s={s * u} c={unit} maxFontSizeMultiplier={s > 24 ? 1.15 : 1.3} style={{ marginLeft: 3 }}>
+      <Txt
+        w={w === 'pluxee' ? w : 600}
+        s={s * u}
+        c={unit}
+        maxFontSizeMultiplier={s > 24 ? 1.15 : 1.3}
+        style={{ marginLeft: 3 }}
+      >
         TND
       </Txt>
     </View>

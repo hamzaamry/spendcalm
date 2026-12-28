@@ -28,6 +28,8 @@ export default function RootLayout() {
     HankenGrotesk_500Medium,
     HankenGrotesk_600SemiBold,
     HankenGrotesk_700Bold,
+    'MonaSansWide-Bold': require('../assets/fonts/MonaSansWide-Bold.ttf'),
+    'MonaSansWide-Medium': require('../assets/fonts/MonaSansWide-Medium.ttf'),
   });
   if (!loaded && !failed) return <Blank />;
   // db file keeps its old name: renaming it would lose existing data
