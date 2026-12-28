@@ -54,7 +54,7 @@ export function Opening() {
     return () => sub.remove();
   }, []);
   useEffect(() => {
-    if (on && !run) showApp();
+    if (on && !run) void showApp();
   }, [on, run]);
 
   if (!run || shut) return null;
@@ -99,7 +99,7 @@ function Play({ kind, soft, from, end }: Run & { end: () => void }) {
       const now = JSON.stringify(x);
       if (x && now === was) setLand(x);
       else if (left--) frame = requestAnimationFrame(look);
-      else showApp().then(end);
+      else void showApp().then(end);
       was = now;
     };
     look();
@@ -116,7 +116,7 @@ function Play({ kind, soft, from, end }: Run & { end: () => void }) {
       useNativeDriver: true,
     });
     let off = false;
-    showApp().then(() => {
+    void showApp().then(() => {
       if (!off) a.start(({ finished }) => finished && end());
     });
     return () => {

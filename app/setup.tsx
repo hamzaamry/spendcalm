@@ -38,7 +38,7 @@ function Welcome({ t, height }: { t: Animated.Value; height: number }) {
       easing: Easing.linear,
       useNativeDriver: true,
     });
-    showApp().then(() => play.start());
+    void showApp().then(() => play.start());
   }, [ready, t]);
   const from = { x: a.w / 2, y: height / 2 };
   const art = (x: number, y: number, w: number, h: number, scale: number, node: ReactNode) => (
