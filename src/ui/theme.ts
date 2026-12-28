@@ -27,6 +27,8 @@ export const FONT = {
   500: 'HankenGrotesk_500Medium',
   600: 'HankenGrotesk_600SemiBold',
   700: 'HankenGrotesk_700Bold',
+  pluxee: 'MonaSansWide-Bold',
+  pluxeeText: 'MonaSansWide-Medium',
 } as const;
 export const CARDS = ['#b23c1a', '#1c534d', '#4a3a9c', '#1f5a86', '#8f2b5a', '#42414b'];
 export const CARD_NAMES = ['Red', 'Green', 'Purple', 'Blue', 'Pink', 'Grey'];
