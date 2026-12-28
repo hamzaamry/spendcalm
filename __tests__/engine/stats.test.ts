@@ -31,6 +31,12 @@ test('this month against the same day last month', () => {
   expect(new Set(s.map((x) => x.col)).size).toBe(4);
 });
 
+test('a month that is gone, after restoring a shorter copy, shows this month', () => {
+  const v = monthView(demo(), -3, false);
+  expect([v.off, v.start, v.end]).toEqual([0, '2026-12-25', '2027-01-24']);
+  expect(monthView(demo(), -1, false).off).toBe(-1);
+});
+
 test('the last 7 days count like the number on Home', () => {
   const m = demo();
   const w = lastWeek(m);

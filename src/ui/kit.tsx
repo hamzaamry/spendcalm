@@ -142,11 +142,18 @@ export function Num({
           })}
         </View>
       ) : (
-        <Txt w={w} s={size} c={c} style={st} numberOfLines={1} adjustsFontSizeToFit>
+        <Txt
+          w={w}
+          s={size}
+          c={c}
+          style={[st, { flexShrink: 1, textAlign: 'right' }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+        >
           {text}
         </Txt>
       )}
-      <Txt w={600} s={s * u} c={unit} style={{ marginLeft: 3 }}>
+      <Txt w={600} s={s * u} c={unit} maxFontSizeMultiplier={s > 24 ? 1.15 : 1.3} style={{ marginLeft: 3 }}>
         TND
       </Txt>
     </View>
@@ -375,7 +382,13 @@ export function Row({
         {!!sub && <Mute>{sub}</Mute>}
       </View>
       {typeof right === 'string' ? (
-        <Txt w={600} c={rc} style={{ textAlign: 'right' }}>
+        <Txt
+          w={600}
+          c={rc}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{ textAlign: 'right', maxWidth: '40%' }}
+        >
           {right}
         </Txt>
       ) : (

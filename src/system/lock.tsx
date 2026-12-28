@@ -1,7 +1,7 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import { Lock } from 'lucide-react-native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
+import { AppState, BackHandler, StyleSheet, View } from 'react-native';
 import { Say } from '../engine/core';
 import { Cta, Txt } from '../ui/kit';
 import { C } from '../ui/theme';
@@ -67,6 +67,12 @@ export function LockGate({ enabled, children }: { enabled: boolean; children: Re
   }, [enabled, locked]);
 
   const shut = enabled && locked;
+  useEffect(() => {
+    if (!shut || !opened) return;
+    // Back must not reach what is open behind the lock; leaving the app would lose it too
+    const back = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => back.remove();
+  }, [shut, opened]);
   return (
     <>
       {/* what I was typing stays there behind the lock */}

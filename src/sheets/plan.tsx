@@ -4,8 +4,9 @@ import type { Card, Job, Money, PaydayForm } from '../engine/core';
 import { Say } from '../engine/core';
 import { parseBalance, toInput } from '../engine/money';
 import { daysBetween, monthsBetween } from '../engine/period';
+import type { ISODate } from '../engine/types';
 import { tnd, useMoney } from '../state/Store';
-import { nth, plural, short, WD } from '../ui/date';
+import { monthYear, nth, plural, short, WD } from '../ui/date';
 import { Amount, Chip, Chips, Field, H, Label, Line, Mute, PriceInput, Row, Tap, Txt } from '../ui/kit';
 import { C, CARD_NAMES, CARDS, FONT } from '../ui/theme';
 import { Body, change, freeChange, Save, soft, typed, useTry } from './form';
@@ -497,7 +498,9 @@ export function Payday() {
         <Stepper
           key={g.id}
           title={g.name}
-          sub={g.by ? 'to be ready on time' : 'savings'}
+          sub={
+            m.late(g) ? `planned for ${monthYear(g.by as ISODate)}` : g.by ? 'to be ready on time' : 'savings'
+          }
           {...stepper(g.id)}
         />
       ))}

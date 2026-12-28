@@ -38,6 +38,7 @@ export type Tx = {
   skip?: ISODate; // what it skipped when paid early
   fix?: boolean; // a balance correction
   nd?: string; // the debt this entry created
+  pd?: boolean; // the salary that opened its month
 };
 /** Everything that isn't a list. Saved as one settings row. */
 export type Meta = {
@@ -287,6 +288,10 @@ export class Money {
     const months = Math.max(1, monthsBetween(salary, g.by));
     return wholeUp(Math.max(0, g.target - g.saved) / months);
   }
+  /** Its month is over and the money isn't there yet. */
+  late(g: Goal) {
+    return !!g.by && g.saved < g.target && monthsBetween(g.by, this.s.date) > 0;
+  }
   /** What I pay most often, with the amount and card of the last time. */
   usual(): Tx[] {
     const c = new Map<string, { n: number; t: Tx }>();
@@ -300,6 +305,11 @@ export class Money {
       .sort((a, b) => b.n - a.n)
       .slice(0, 4)
       .map((x) => x.t);
+  }
+  /** False when the card behind a move was removed. */
+  private hasCard(k: Key) {
+    if (k[0] === 'c') return !!this.card(kid(k));
+    return k[0] === 'p' || k[0] === 'd' || this.s.cards.some((c) => c.type === 'save');
   }
   private live(k: Key) {
     return k[0] === 'l' || (k[0] !== 'd' && !!this.holder(k));
@@ -342,7 +352,7 @@ export class Money {
     const j = f.what.startsWith('b:') ? this.job(kid(f.what)) : undefined;
     if (!j) return this.out(f.from, f.amt);
     const b = (f.d ?? this.s.date) >= this.start ? Math.min(f.amt, j.held) : 0;
-    return [...(b ? [[`p:${j.id}`, -b] as Move] : []), ...this.split(f.from, f.amt)];
+    return [...(b ? [[`p:${j.id}`, -b] as Move] : []), ...this.out(f.from, f.amt)];
   }
   apply(mv: Move[], sign = 1) {
     const s = this.s;
@@ -626,8 +636,15 @@ export class Money {
   saveSalary(f: { amt: Millimes; day: number }) {
     this.amount(f.amt);
     this.s.salary = f.amt;
-    this.s.payDay = Math.min(31, Math.max(1, Math.round(f.day) || 25));
-    this.s.end = endAfter(this.s.date, this.s.payDay);
+    const day = Math.min(31, Math.max(1, Math.round(f.day) || 25));
+    if (day !== this.s.payDay) {
+      const { date, end, tx } = this.s;
+      // this month's salary is already here: the next one comes in the month it was expected
+      const came = tx.some((t) => t.pd && t.d >= this.start);
+      const before = came ? addDays(inMonth(addDays(end, 1), 0, 1), -1) : date;
+      this.s.end = endAfter(before > date ? before : date, day);
+      this.s.payDay = day;
+    }
     return 'Salary saved.';
   }
   addCat(n: string) {
@@ -643,6 +660,8 @@ export class Money {
   delTx(id: string) {
     const t = this.s.tx.find((x) => x.id === id);
     this.need(t, 'Already deleted.');
+    const gone = t.k === 'move' && t.mv.find(([k]) => !this.hasCard(k));
+    this.need(!gone, `${gone && this.nm(gone[0])} was removed, so this money can't go back.`);
     if (t.nd) {
       const d = this.debt(t.nd);
       this.need(!d || d.left === d.total, 'This debt has repayments. Delete those first.');
@@ -656,6 +675,7 @@ export class Money {
       const j = this.job(t.jid);
       if (j) j.skip = t.skip || undefined;
     }
+    if (t.pd && t.d >= this.start) this.s.due = true;
     this.s.tx = this.s.tx.filter((x) => x !== t);
     return 'Deleted.';
   }
@@ -695,7 +715,10 @@ export class Money {
   }
   /** Pots are filled once a month: not again when the salary is logged late in a month that already has them. */
   private potAdd(j: Job) {
-    if (!this.s.due && !this.early) return 0;
+    return this.s.due || this.early ? this.monthly(j) : 0;
+  }
+  /** What a pot gets each month, up to its limit. */
+  private monthly(j: Job) {
     return j.limit ? Math.max(0, Math.min(j.amt, j.limit - j.held)) : j.amt;
   }
   /** Automatic money the new month needs. */
@@ -742,13 +765,15 @@ export class Money {
     const m = this.main()[0];
     const tot = sum(Object.values(f.goals), (x) => x);
     const early = this.early;
+    const pd = early || this.s.due;
     this.need(f.sal > 0, 'Type your salary.');
     this.need(m, 'Add a card first, in Settings.');
     this.need(this.paydayLeft(f) >= 0, "That's more than you have.");
     this.need(m.bal + f.sal >= tot, `There isn't enough on ${m.name} for your goals.`);
+    const pots: Move[] = [];
     for (const j of this.s.jobs) {
       if (j.kind === 'basket') j.amt = j.held = f.baskets[j.id] ?? 0;
-      if (j.kind === 'pot') j.held += this.potAdd(j);
+      if (j.kind === 'pot' && this.potAdd(j)) pots.push([`p:${j.id}`, this.potAdd(j)]);
     }
     if (early) {
       const end = this.nextEnd();
@@ -756,7 +781,7 @@ export class Money {
       this.s.end = end;
     }
     this.s.due = false;
-    this.rec('Salary', f.sal, 'in', [[`c:${m.id}`, f.sal]], { src: `c:${m.id}` });
+    this.rec('Salary', f.sal, 'in', [[`c:${m.id}`, f.sal], ...pots], { src: `c:${m.id}`, ...(pd && { pd }) });
     for (const g of this.s.goals) {
       const a = f.goals[g.id];
       if (a > 0)
@@ -787,6 +812,12 @@ export class Money {
         s.end = this.nextEnd();
         s.starts.push(s.ran);
         s.due = s.salary > 0;
+        // nobody will tell when the salary comes: fill up now
+        if (!s.due)
+          for (const j of s.jobs) {
+            if (j.kind === 'basket') j.held = j.amt;
+            if (j.kind === 'pot') j.held += this.monthly(j);
+          }
       }
       for (const j of s.jobs) {
         if (this.hit(j, s.ran))

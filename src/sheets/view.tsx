@@ -143,9 +143,11 @@ export function GoalView({ arg }: { arg: string }) {
         of {T(g.target)}.
         {g.saved >= g.target
           ? ' Goal reached.'
-          : g.by
-            ? ` Save ${T(m.per(g))} a month to be ready in ${monthYear(g.by)}.`
-            : ''}
+          : !g.by
+            ? ''
+            : m.late(g)
+              ? ` It was planned for ${monthYear(g.by)}. Tap Edit to pick a new date.`
+              : ` Save ${T(m.per(g))} a month to be ready in ${monthYear(g.by)}.`}
       </Mute>
     </Body>
   );

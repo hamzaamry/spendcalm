@@ -296,7 +296,7 @@ function Days({ o, day, tone }: { o: Outlook; day: Millimes; tone: Tone }) {
   return (
     <View style={{ marginTop: 14 }}>
       <Line>
-        <Txt w={600} s={13.5}>
+        <Txt w={600} s={13.5} style={{ flexShrink: 1 }}>
           What you could spend each day
         </Txt>
         <Txt w={600} s={13.5}>

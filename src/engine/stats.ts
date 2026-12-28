@@ -101,7 +101,8 @@ export const lastWeek = (m: Money) =>
     return { d, v: m.spentOn(d) };
   });
 
-export function monthView(m: Money, off: number, noAuto: boolean) {
+export function monthView(m: Money, want: number, noAuto: boolean) {
+  const off = span(m, want) ? want : 0; // a restored copy can have fewer months
   const p = span(m, off)!;
   const prev = span(m, off - 1);
   const ok = (t: Tx) => !noAuto || !t.job;
@@ -119,6 +120,7 @@ export function monthView(m: Money, off: number, noAuto: boolean) {
   for (const t of xs) for (const [k, v] of t.mv) if (k[0] === 'c') cards.set(k, (cards.get(k) ?? 0) - v);
   return {
     ...p,
+    off,
     all,
     xs,
     total,

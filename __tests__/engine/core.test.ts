@@ -372,3 +372,95 @@ test('monthly payments are counted the same way as day by day', () => {
       }
     }
 });
+
+/** The salary came five days early, so the month already runs to the February payday. */
+const paidEarly = () => {
+  const m = demo();
+  m.roll('2027-01-20');
+  m.payday(m.paydaySuggestion());
+  return m;
+};
+test.each([
+  [25, '2027-02-24'], // saved without changing anything
+  [28, '2027-02-27'],
+  [31, '2027-02-27'],
+  [1, '2027-01-31'],
+])('after an early salary, payday on the %i ends the month on %s', (day, end) => {
+  const m = paidEarly();
+  m.saveSalary({ amt: K(2000), day });
+  expect([m.start, m.s.end]).toEqual(['2027-01-20', end]);
+  m.roll(end);
+  expect(m.s.due).toBe(false); // not asked twice
+});
+
+test('a new payday never asks for a salary that already came, and still counts one that did not', () => {
+  const paid = demo();
+  paid.roll('2027-01-25');
+  paid.payday(paid.paydaySuggestion());
+  paid.saveSalary({ amt: K(2000), day: 28 });
+  expect(paid.s.end).toBe('2027-02-27');
+  const waiting = demo();
+  waiting.saveSalary({ amt: K(2000), day: 10 });
+  expect(waiting.s.end).toBe('2027-01-09');
+});
+
+test('without a salary, baskets and pots still fill up again on payday', () => {
+  const m = demo();
+  m.s.salary = 0;
+  m.roll('2027-01-25');
+  expect([bk(m), m.job('13')!.held / 1000, m.s.due]).toEqual([[100, 200], 150, false]);
+  m.payday({ ...m.paydaySuggestion(), sal: K(2000) }); // logged by hand the same day
+  expect([bk(m), m.job('13')!.held / 1000]).toEqual([[100, 200], 150]);
+});
+
+test('deleting the salary asks for it again, and logging it again fills no pot twice', () => {
+  const m = demo();
+  m.job('13')!.limit = undefined;
+  m.roll('2027-01-25');
+  const before = [m.card('1')!.bal, m.job('13')!.held];
+  const log = () => m.payday({ ...m.paydaySuggestion(), goals: {} });
+  log();
+  const after = [m.card('1')!.bal, m.job('13')!.held];
+  m.delTx(last(m).id);
+  expect([m.s.due, m.card('1')!.bal, m.job('13')!.held]).toEqual([true, ...before]);
+  log();
+  expect([m.card('1')!.bal, m.job('13')!.held]).toEqual(after);
+});
+
+test('a move with a card that was removed since stays: its money has nowhere to go back to', () => {
+  const m = demo();
+  m.saveCard({ name: 'Old', col: 3, type: 'normal', bal: K(100) });
+  const old: Key = `c:${m.s.cards.at(-1)!.id}`;
+  m.transfer({ amt: K(100), from: old, to: 'c:1' }, T);
+  const id = last(m).id;
+  m.copy().delTx(id); // fine while the card is there
+  m.delCard(old.slice(2), T);
+  const free = m.free();
+  expect(() => m.delTx(id)).toThrow('Old was removed');
+  expect(m.free()).toBe(free);
+});
+
+test('a basket paid from a pot takes the money from the card under it, and deleting it gives all back', () => {
+  const m = demo();
+  m.pay({ amt: K(20), what: 'b:14', from: 'p:13' }, T);
+  expect([m.card('1')!.bal, m.job('13')!.held, m.job('14')!.held].map((x) => x / 1000)).toEqual([
+    1277.5, 80, 45,
+  ]);
+  m.delTx(last(m).id);
+  expect([m.card('1')!.bal, m.job('13')!.held, m.job('14')!.held].map((x) => x / 1000)).toEqual([
+    1297.5, 100, 65,
+  ]);
+});
+
+test('a goal is late once its month is over, not before, and not when it is reached', () => {
+  const m = demo();
+  const g = m.goal('21')!;
+  const late = (by: typeof g.by) => m.late({ ...g, by });
+  expect([late('2026-12-01'), late('2027-01-01'), late('2027-02-01'), late('')]).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+  expect(m.late({ ...g, by: '2026-12-01', saved: g.target })).toBe(false);
+});
