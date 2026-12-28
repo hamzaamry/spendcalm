@@ -1,10 +1,14 @@
-import { View } from 'react-native';
-import { weekday, type Card, type Job, type Tx } from '../engine/core';
+import { useIsFocused } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Animated, useAnimatedValue, View } from 'react-native';
+import { since, weekday, type Card, type Job, type Tx } from '../engine/core';
 import type { ISODate } from '../engine/types';
 import { useMoney } from '../state/Store';
+import { Sleeper } from './Calm';
 import { dd, month, short, WD } from './date';
 import { useUi } from './Host';
 import { Add, Circ, Empty, H, Icon, Line, Mute, Ring, Row, Tap, Txt, useFmt } from './kit';
+import { EASE, ms } from './motion';
 import { C, CARDS } from './theme';
 
 const DateBadge = ({ d, bg, c = C.mu }: { d: ISODate; bg: string; c?: string }) => (
@@ -52,6 +56,91 @@ export const onDays = (days: number[]) => {
   if (days.join() === '1,2,3,4,5') return 'on Mon to Fri';
   return `on ${days.map((d) => WD[d - 1]).join(', ')}`;
 };
+// how each card looked the last time I saw it, so it falls asleep or wakes up in front of me and not behind my back
+const seen = new Map<string, boolean>();
+/** `i`: its place in the list; they wake up one after the other. */
+function useSleep(j: Job, i: number) {
+  const m = useMoney();
+  const here = useIsFocused();
+  const now = m.asleep(j);
+  const today = since(m.s.tx, m.s.date);
+  const paid = now && today.some((t) => t.auto && t.jid === j.id);
+  const [x, setX] = useState(() => {
+    const changed = paid || (!now && today.some((t) => t.pd));
+    return { z: seen.get(j.id) ?? (changed ? !now : now), moved: false };
+  });
+  useEffect(() => {
+    if (!here) return;
+    seen.set(j.id, now);
+    // a sheet that is still closing would hide it
+    const id = setTimeout(() => setX((o) => (o.z === now ? o : { z: now, moved: true })), ms(300 + i * 160));
+    return () => clearTimeout(id);
+  }, [here, now, j.id, i]);
+  return { ...x, paid };
+}
+
+/** An amount that leaves to the right, then waits there again for the next time. */
+function Leaves({ go, dim, children }: { go: boolean; dim: boolean; children: string }) {
+  const v = useAnimatedValue(1);
+  useEffect(() => {
+    if (!go) return;
+    v.setValue(0);
+    const a = Animated.timing(v, { toValue: 1, duration: ms(1100), easing: EASE, useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [go, v]);
+  return (
+    <Animated.View
+      style={{
+        opacity: v.interpolate({ inputRange: [0, 0.4, 0.55, 1], outputRange: [1, 0, 0, 1] }),
+        transform: [
+          { translateX: v.interpolate({ inputRange: [0, 0.4, 0.41, 1], outputRange: [0, 70, 0, 0] }) },
+        ],
+      }}
+    >
+      <Txt w={600} c={dim ? C.mu : C.ink}>
+        {children}
+      </Txt>
+    </Animated.View>
+  );
+}
+
+/** A payment that leaves by itself, or a bill I save up for before the first time. */
+function SleepRow({ j, i }: { j: Job; i: number }) {
+  const m = useMoney();
+  const { T } = useFmt();
+  const ui = useUi();
+  const { z, moved, paid } = useSleep(j, i);
+  const next = m.next(j);
+  const awake =
+    j.freq === 'week'
+      ? `${T(j.amt)} ${onDays(j.days!)}`
+      : paid
+        ? 'leaves today'
+        : next
+          ? `leaves on ${short(next)}`
+          : undefined;
+  const pot = j.kind === 'pot';
+  const amount = T(m.held(j) || j.amt);
+  return (
+    <Row
+      left={<Sleeper k={0.9} z={z} paid={paid} />}
+      title={
+        <Txt w={600} c={z ? C.mu : C.ink} numberOfLines={2}>
+          {j.name}
+        </Txt>
+      }
+      sub={z ? (pot || !next ? 'asleep until payday' : `asleep, next one ${short(next)}`) : awake}
+      right={
+        <Leaves go={z && moved && paid} dim={z}>
+          {amount}
+        </Leaves>
+      }
+      onPress={() => ui.open('job', j.id)}
+    />
+  );
+}
+
 export function JobRows({ kind }: { kind: 'in' | 'out' | 'pot' }) {
   const m = useMoney();
   const { T } = useFmt();
@@ -59,25 +148,27 @@ export function JobRows({ kind }: { kind: 'in' | 'out' | 'pot' }) {
   const sub = (j: Job) => {
     if (j.kind === 'in')
       return `into ${m.nm(`c:${j.from}`)}${j.freq === 'week' ? ` ${onDays(j.days!)}` : ''}`;
-    if (j.kind === 'pot') return `${T(j.amt)} a month${j.limit ? `, stops at ${T(j.limit)}` : ''}`;
-    if (j.freq === 'week') return `${T(j.amt)} ${onDays(j.days!)}`;
-    return `${T(j.amt)} from ${m.nm(`c:${j.from}`)}`;
+    return `${T(j.amt)} a month${j.limit ? `, stops at ${T(j.limit)}` : ''}`;
   };
   return (
     <>
       {m.s.jobs
         .filter((j) => j.kind === kind)
-        .map((j) => (
-          <Row
-            key={j.id}
-            left={<Badge j={j} />}
-            title={j.name}
-            sub={sub(j)}
-            right={j.kind === 'in' ? `+${T(j.amt)}` : T(m.held(j))}
-            rc={j.kind === 'in' ? C.gr : undefined}
-            onPress={() => ui.open('job', j.id)}
-          />
-        ))}
+        .map((j, i) =>
+          j.kind === 'out' || m.asleep(j) ? (
+            <SleepRow key={j.id} j={j} i={i} />
+          ) : (
+            <Row
+              key={j.id}
+              left={<Badge j={j} />}
+              title={j.name}
+              sub={sub(j)}
+              right={j.kind === 'in' ? `+${T(j.amt)}` : T(m.held(j))}
+              rc={j.kind === 'in' ? C.gr : undefined}
+              onPress={() => ui.open('job', j.id)}
+            />
+          ),
+        )}
     </>
   );
 }
@@ -136,7 +227,6 @@ export function TxRow({ t }: { t: Tx }) {
 
 export function Baskets({ title }: { title: string }) {
   const m = useMoney();
-  const { T } = useFmt();
   const ui = useUi();
   const bs = m.baskets();
   return (
@@ -147,36 +237,43 @@ export function Baskets({ title }: { title: string }) {
       </Line>
       {!bs.length && <Empty>No baskets yet. Add one for food, going out, anything.</Empty>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: bs.length ? 14 : 0 }}>
-        {bs.map((j) => (
-          <Tap
-            key={j.id}
-            onPress={() => ui.open('basket', j.id)}
-            accessibilityLabel={`${j.name}, ${T(j.held)} left of ${T(j.amt)}`}
-            style={{
-              flexBasis: '47%',
-              flexGrow: 1,
-              maxWidth: '50%',
-              backgroundColor: C.s2,
-              borderRadius: 24,
-              alignItems: 'center',
-              paddingTop: 16,
-              paddingBottom: 15,
-              paddingHorizontal: 7,
-            }}
-          >
-            <Ring p={j.amt ? j.held / j.amt : 0} size={100}>
-              <Stack v={j.held} />
-            </Ring>
-            <Txt w={600} s={14.5} numberOfLines={2} style={{ textAlign: 'center', marginTop: 12 }}>
-              {j.name}
-            </Txt>
-            <Mute style={{ marginTop: 'auto', paddingTop: 3, textAlign: 'center' }}>
-              {j.held > 0 ? 'left' : 'empty,'} of {T(j.amt)}
-            </Mute>
-          </Tap>
+        {bs.map((j, i) => (
+          <BasketTile key={j.id} j={j} i={i} />
         ))}
       </View>
     </>
+  );
+}
+function BasketTile({ j, i }: { j: Job; i: number }) {
+  const { T } = useFmt();
+  const ui = useUi();
+  const { z, moved } = useSleep(j, i);
+  return (
+    <Tap
+      onPress={() => ui.open('basket', j.id)}
+      accessibilityLabel={`${j.name}, ${z ? 'asleep until payday' : `${T(j.held)} left of ${T(j.amt)}`}`}
+      style={{
+        flexBasis: '47%',
+        flexGrow: 1,
+        maxWidth: '50%',
+        backgroundColor: C.s2,
+        borderRadius: 24,
+        alignItems: 'center',
+        paddingTop: 16,
+        paddingBottom: 15,
+        paddingHorizontal: 7,
+      }}
+    >
+      <Ring p={j.amt && !z ? j.held / j.amt : 0} size={100}>
+        {z ? <Sleeper k={0.8} z was={!moved} /> : <Stack v={j.held} />}
+      </Ring>
+      <Txt w={600} s={14.5} numberOfLines={2} style={{ textAlign: 'center', marginTop: 12 }}>
+        {j.name}
+      </Txt>
+      <Mute style={{ marginTop: 'auto', paddingTop: 3, textAlign: 'center' }}>
+        {z ? 'asleep until payday' : `${j.held > 0 ? 'left' : 'empty,'} of ${T(j.amt)}`}
+      </Mute>
+    </Tap>
   );
 }
 /** Amount with TND under it, for inside a ring. */
@@ -201,20 +298,26 @@ function Stack({ v }: { v: number }) {
   );
 }
 
+/** Under what is on a card: how much of it I can use. */
 export const cardSub = (
   m: ReturnType<typeof useMoney>,
   c: Card,
   T: (x: number) => string,
   F: (x: number) => string,
 ) => {
-  if (c.type === 'food') return m.bkSum() ? 'Counts towards your baskets' : '';
+  const free = m.cFree(c);
+  if (c.type === 'food') {
+    if (free !== c.bal) return `${T(free)} free for food`;
+    return m.bkSum() ? 'Counts towards your baskets' : '';
+  }
   if (c.type === 'save')
     return m.s.goals
       .slice(0, 2)
       .map((g) => `${g.name} ${F(g.saved)}`)
       .join(' · ');
-  const h = c.bal - m.cFree(c);
-  return h > 0 ? `${T(h)} set aside` : '';
+  if (free < 0) return `${T(-free)} short for what's set aside`;
+  if (free !== c.bal) return `${T(free)} free to use`;
+  return free ? 'all free to use' : '';
 };
 export const when = (d: string, today: string, before: string) =>
   d === today ? 'Today' : d === before ? 'Yesterday' : `${WD[weekday(d) - 1]} ${short(d)}`;

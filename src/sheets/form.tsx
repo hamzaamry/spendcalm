@@ -31,9 +31,11 @@ export const soft = (t: string | undefined) => {
   }
 };
 
+/** A phone so short that a tall form fills it, whatever is inside. */
+export const useShort = () => useWindowDimensions().height < 700;
 /** Typing on a short screen: the keyboard leaves so little room that the amount needs all of it. */
 function useTight() {
-  const short = useWindowDimensions().height < 700;
+  const short = useShort();
   const [typing, setTyping] = useState(() => Keyboard.isVisible());
   useEffect(() => {
     const subs = [
@@ -77,22 +79,25 @@ export function Save({
   label = 'Save',
   go,
   preview,
+  still,
   extra = [],
 }: {
   label?: string;
   go: (m: Money) => string;
   preview?: string;
+  still?: boolean; // keeps the sheet's height while the preview changes, so a ring stays under the finger
   extra?: Extra[];
 }) {
   const { act } = useStore();
   const ui = useUi();
   const tight = useTight();
+  const room = !useShort() && still;
   const run = async (fn: Extra['go']) => {
     if (await act(fn)) ui.close();
   };
   return (
     <>
-      {!!preview && <Hint>{preview}</Hint>}
+      <View style={room && { minHeight: 46 }}>{!!preview && <Hint>{preview}</Hint>}</View>
       <Cta label={label} onPress={() => run(go)} />
       {extra.map((x) => (
         <Quiet key={x.label} label={x.label} red={x.red} onPress={() => run(x.go)} />

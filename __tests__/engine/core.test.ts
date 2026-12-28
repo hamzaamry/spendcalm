@@ -141,7 +141,7 @@ test('debts: paying one back costs money, and deleting the entry brings the debt
   expect([m.free() / 1000, m.debt('32')!.left]).toEqual([590, 0]);
 });
 
-test('automatic payments: reserved, paid on their day, and paid early once', () => {
+test('automatic payments: reserved, and paid on their day', () => {
   const m = demo();
   m.saveJob({ name: 'Taxi', amt: K(5), kind: 'out', freq: 'week', days: [5, 1, 2, 3, 4], from: '1' });
   expect(m.free() / 1000).toBe(475);
@@ -151,15 +151,6 @@ test('automatic payments: reserved, paid on their day, and paid early once', () 
   expect([m.free() / 1000, m.card('1')!.bal / 1000]).toEqual([475, 787.5]);
   m.delJob(m.s.jobs.find((j) => j.name === 'Taxi')!.id);
   expect(m.free() / 1000).toBe(540);
-  m.payNow('12');
-  expect([m.free() / 1000, m.card('1')!.bal / 1000]).toEqual([540, 742.5]);
-  const early = last(m).id;
-  const c = m.copy();
-  c.roll('2027-01-10');
-  expect(c.card('1')!.bal / 1000).toBe(742.5);
-  m.delTx(early);
-  m.roll('2027-01-10');
-  expect(m.card('1')!.bal / 1000).toBe(742.5); // deleted, so it is due again
 });
 
 test('opening twice in a day, or with the clock set back, pays nothing twice', () => {
@@ -338,11 +329,13 @@ test('money can move out of a basket and into one, and nothing gets lost', () =>
   expect([m.job('14')!.held / 1000, all(), m.free()]).toEqual([65, total, free]);
 });
 
-test('a bill paid early, edited and then deleted is due again', () => {
+test('a bill paid early with the button of version 1.1, edited and then deleted, is due again', () => {
   const m = demo();
   const free = m.free();
-  const due = m.next(m.job('11')!);
-  m.payNow('11');
+  const due = m.next(m.job('11')!)!;
+  m.pay({ amt: K(500), what: 'Rent', from: 'c:1' }, T);
+  m.s.tx[0] = { ...m.s.tx[0], job: true, jid: '11', skip: '' };
+  m.job('11')!.skip = due;
   const t = m.s.tx[0];
   m.pay({ id: t.id, amt: K(480), what: t.w, from: t.src, d: t.d }, T);
   m.delTx(t.id);
@@ -579,13 +572,13 @@ test.each(['in', 'out'] as const)('a new day never repeats what already ran this
   expect(days()).toEqual(['2027-02-25', '2027-01-12']);
 });
 
-test('a new day never repeats a payment I made early', () => {
+test('a new day never wakes up a payment that sleeps', () => {
   const { m, main } = biat();
   const save = (day: number, id?: string) =>
-    m.saveJob({ id, name: 'Rent', amt: K(500), kind: 'out', from: main.id, freq: 'month', day });
+    m.saveJob({ id, name: 'Rent', amt: K(500), kind: 'out', from: main.id, freq: 'month', day, z: 0 });
   save(15);
   const { id } = m.s.jobs[0];
-  m.payNow(id);
+  expect(m.next(m.job(id)!)).toBe('2027-02-15');
   save(20, id);
   expect(m.next(m.job(id)!)).toBe('2027-02-20');
 });
@@ -628,4 +621,263 @@ test('the message after a time away says what really happened', () => {
   expect(whatRan(tx('in', 'in', 'in'), T)).toBe('3 top-ups arrived.');
   expect(whatRan(tx('pay', 'pay', 'pay'), T)).toBe('3 automatic payments were made.');
   expect(whatRan(tx('pay', 'in', 'in'), T)).toBe('1 automatic payment was made. 2 top-ups arrived.');
+});
+
+/** The first day with the app: 28 December, payday on the 25th, 1000TND on Attijari and January's gym already paid. */
+const firstDay = (date = '2026-12-28') => {
+  const m = new Money(emptyState(date));
+  m.saveCard({ name: 'Attijari', col: 0, type: 'normal', bal: K(1000) });
+  m.saveSalary({ amt: K(2000), day: 25 });
+  const from = m.s.cards[0].id;
+  const gym = (z?: number, x: object = {}) =>
+    m.saveJob({ name: 'Gym', amt: K(80), kind: 'out', freq: 'month', day: 5, from, z, ...x });
+  return { m, from, gym, card: () => m.s.cards[0].bal / 1000, free: () => m.free() / 1000 };
+};
+
+test('a sleeping payment never touches my money, wakes up on payday and then leaves by itself', () => {
+  const { m, gym, card, free } = firstDay();
+  gym();
+  expect([card(), free(), m.asleep(m.s.jobs[0])]).toEqual([1000, 920, false]);
+  gym(0, { id: m.s.jobs[0].id });
+  const j = () => m.s.jobs[0];
+  expect([card(), free(), m.asleep(j()), m.next(j())]).toEqual([1000, 1000, true, '2027-02-05']);
+  m.roll('2027-01-24');
+  expect([card(), free(), m.asleep(j())]).toEqual([1000, 1000, true]);
+  m.roll('2027-01-25');
+  expect([card(), free(), m.asleep(j())]).toEqual([1000, 920, false]);
+  m.roll('2027-02-05');
+  expect([card(), free(), m.asleep(j()), m.next(j())]).toEqual([920, 920, true, '2027-03-05']);
+});
+
+test('paid for longer: each month more moves the next payment, and it can wake up again', () => {
+  const { m, gym, free } = firstDay();
+  gym(0);
+  const { id } = m.s.jobs[0];
+  const seen = [0, 1, 2, 11].map((z) => {
+    gym(z, { id });
+    return [m.next(m.job(id)!), m.extra(m.job(id)!)];
+  });
+  expect(seen).toEqual([
+    ['2027-02-05', 0],
+    ['2027-03-05', 1],
+    ['2027-04-05', 2],
+    ['2028-01-05', 11],
+  ]);
+  m.roll('2027-03-05');
+  expect(m.s.tx.some((t) => t.w === 'Gym')).toBe(false);
+  const back = firstDay();
+  back.gym(3);
+  back.gym(undefined, { id: back.m.s.jobs[0].id });
+  expect([free(), back.free(), back.m.next(back.m.s.jobs[0])]).toEqual([1000, 920, '2027-01-05']);
+});
+
+test('a payment with nothing left before payday sleeps by itself; days of the week sleep until payday', () => {
+  const { m, gym, free } = firstDay();
+  gym(undefined, { day: 28 });
+  expect([m.asleep(m.s.jobs[0]), m.next(m.s.jobs[0]), free()]).toEqual([true, '2027-01-28', 1000]);
+  gym(0, { name: 'Taxi', freq: 'week', days: [1] });
+  expect([m.asleep(m.s.jobs[1]), m.next(m.s.jobs[1]), free()]).toEqual([true, '2027-01-25', 1000]);
+});
+
+test('a new day keeps a sleeping payment asleep for the month I paid', () => {
+  const { m, gym } = firstDay();
+  gym(0);
+  gym(0, { id: m.s.jobs[0].id, day: 10 });
+  expect(m.next(m.s.jobs[0])).toBe('2027-02-10');
+});
+
+test('a sleeping basket gives its money back until payday, and can wake up before', () => {
+  const { m, free } = firstDay();
+  const save = (left?: number) => m.saveBasket({ id: m.s.jobs[0]?.id, name: 'Food', amt: K(300), left });
+  save();
+  expect([free(), m.asleep(m.baskets()[0])]).toEqual([700, false]);
+  save(0);
+  expect([free(), m.asleep(m.baskets()[0])]).toEqual([1000, true]);
+  save(); // only its name changed
+  expect(m.asleep(m.baskets()[0])).toBe(true);
+  save(K(300));
+  expect([free(), m.asleep(m.baskets()[0])]).toEqual([700, false]);
+  save(0);
+  m.roll('2027-01-25');
+  expect(m.asleep(m.baskets()[0])).toBe(true); // the salary isn't here yet
+  m.payday(m.paydaySuggestion());
+  expect([m.baskets()[0].held, m.asleep(m.baskets()[0])]).toEqual([K(300), false]);
+  m.pay({ amt: K(300), what: `b:${m.baskets()[0].id}`, from: m.s.tx[0].src }, T);
+  expect(m.asleep(m.baskets()[0])).toBe(false); // empty is not asleep
+});
+
+test('a basket that is already half spent only sets aside what is left, and is full again on payday', () => {
+  const { m, card, free } = firstDay();
+  const save = (x: object) => m.saveBasket({ id: m.s.jobs[0]?.id, name: 'Food', amt: K(300), ...x });
+  save({ left: K(100) });
+  const j = () => m.baskets()[0];
+  expect([card(), free(), j().held, m.asleep(j())]).toEqual([1000, 900, K(100), false]);
+  save({ amt: K(350) }); // more each month: what was spent stays spent
+  expect(j().held).toBe(K(150));
+  expect(() => save({ left: K(400) })).toThrow("There can't be more left than it gets in a month.");
+  save({ left: K(120) });
+  m.roll('2027-01-25');
+  const f = m.paydaySuggestion();
+  expect(m.carry()).toBe(K(1000)); // the 120 left are free money again
+  m.payday(f);
+  expect([j().held, card(), free()]).toEqual([K(300), 3000, 2700]);
+});
+
+test('a salary that was already in the first balance I typed opens the month and adds nothing', () => {
+  for (const [day, open] of [
+    ['2027-01-24', '2027-01-24'],
+    ['2027-01-16', '2027-01-16'],
+  ]) {
+    const { m, gym, card } = firstDay(day);
+    gym();
+    m.saveBasket({ name: 'Food', amt: K(300) });
+    m.s.cards[0].bal = K(2985);
+    expect(m.maybeIn).toBe(true);
+    const f = { ...m.paydaySuggestion(), in: true };
+    const left = m.paydayLeft(f);
+    expect(left).toBe(m.paydayLeft({ ...f, in: false }) - K(2000));
+    m.payday(f);
+    expect([card(), m.free(), left, m.start, m.maybeIn]).toEqual([2985, K(2605), K(2605), open, false]);
+    const t = m.s.tx.find((x) => x.w === 'Salary')!;
+    expect([t.a, t.sub]).toEqual([K(2000), 'already in the balance you typed']);
+    m.delTx(t.id);
+    expect([card(), m.s.due, m.maybeIn]).toEqual([2985, true, true]);
+  }
+  // typed long before payday: it can't be in there
+  const { m } = firstDay();
+  m.roll('2027-01-24');
+  expect(m.maybeIn).toBe(false);
+  m.roll('2027-01-25');
+  expect(m.maybeIn).toBe(false);
+  expect(demo().maybeIn).toBe(false);
+});
+
+test('money moved into a sleeping basket wakes it up', () => {
+  const { m, from } = firstDay();
+  m.saveBasket({ name: 'Food', amt: K(300), left: 0 });
+  m.transfer({ amt: K(20), from: `c:${from}`, to: `p:${m.baskets()[0].id}` }, T);
+  expect([m.asleep(m.baskets()[0]), m.free()]).toEqual([false, K(980)]);
+});
+
+test('a bill I save up for can start with the next salary', () => {
+  const { m, gym, free } = firstDay();
+  gym(0, { kind: 'pot' });
+  expect([free(), m.asleep(m.s.jobs[0])]).toEqual([1000, true]);
+  m.roll('2027-01-25');
+  m.payday(m.paydaySuggestion());
+  expect([m.s.jobs[0].held, m.asleep(m.s.jobs[0])]).toEqual([K(80), false]);
+});
+
+test('without a salary, sleeping baskets and pots wake up on payday too', () => {
+  const m = demo();
+  m.s.salary = 0;
+  m.saveBasket({ id: '14', name: 'Fun', amt: K(100), left: 0 });
+  m.roll('2027-01-25');
+  expect([m.job('14')!.held, m.asleep(m.job('14')!)]).toEqual([K(100), false]);
+});
+
+test('a payment from before I added the card is only history: the balance I typed already had it', () => {
+  const { m, from, card, free } = firstDay();
+  m.saveBasket({ name: 'Food', amt: K(300) });
+  const what = `b:${m.baskets()[0].id}`;
+  const pay = (d: string, amt = 200) => m.pay({ amt: K(amt), what, from: `c:${from}`, d }, T);
+  expect(pay('2026-12-26')).toBe(
+    'Saved in your history. Attijari stays the same. Food: ' + T(K(100)) + ' left.',
+  );
+  expect([card(), free(), m.baskets()[0].held]).toEqual([1000, 900, K(100)]); // that part is already gone
+  // last month, and more than I have now
+  expect(pay('2026-12-20', 5000)).toBe('Saved in your history. Attijari stays the same.');
+  expect([card(), free(), m.baskets()[0].held]).toEqual([1000, 900, K(100)]);
+  expect(m.spentOn('2026-12-20', '2026-12-28')).toBe(0); // from a basket, like any other
+  const id = m.s.tx.find((t) => t.d === '2026-12-26')!.id;
+  m.pay({ id, amt: K(200), what, from: `c:${from}`, d: '2026-12-28' }, T); // it was today after all
+  expect([card(), m.baskets()[0].held]).toEqual([800, K(100)]);
+  m.pay({ id, amt: K(400), what, from: `c:${from}`, d: '2026-12-26' }, T); // more than the basket
+  expect([card(), free(), m.baskets()[0].held, m.spentOn('2026-12-26')]).toEqual([1000, 1000, 0, 0]);
+  m.delTx(id);
+  expect([card(), free(), m.baskets()[0].held]).toEqual([1000, 700, K(300)]);
+});
+
+test('a bill the bank took early: the balance check knows it, so it never leaves twice', () => {
+  const { m, from, gym, card, free } = firstDay();
+  gym();
+  expect(m.check([{ id: from, bal: K(920) }])).toBe('Fixed. The bank took Gym early, so it sleeps now.');
+  const j = () => m.s.jobs[0];
+  expect([card(), free(), m.asleep(j()), m.next(j()), m.s.tx.map((t) => t.w)]).toEqual([
+    920,
+    920,
+    true,
+    '2027-02-05',
+    ['Gym'],
+  ]);
+  const id = m.s.tx[0].id;
+  m.roll('2027-01-10');
+  expect(card()).toBe(920);
+  m.delTx(id); // it was something else
+  expect([card(), m.asleep(j())]).toEqual([1000, true]);
+  const again = firstDay();
+  again.gym();
+  again.m.check([{ id: again.from, bal: K(920) }]);
+  again.m.delTx(again.m.s.tx[0].id);
+  expect([again.card(), again.free(), again.m.next(again.m.s.jobs[0])]).toEqual([1000, 920, '2027-01-05']);
+});
+
+test('the balance check only knows a bill by its exact amount, its card and a day that is near', () => {
+  const said = (bal: number, z?: number, x?: object) => {
+    const { m, from, gym } = firstDay();
+    gym(z, x);
+    return [m.check([{ id: from, bal: K(bal) }]), m.s.tx[0].w];
+  };
+  const no = ['Fixed.', 'Forgotten'];
+  expect(said(919)).toEqual(no);
+  expect(said(920, 0)).toEqual(no); // January's is already paid, February is far
+  expect(said(920, undefined, { freq: 'week', days: [2] })).toEqual(no); // small and often: too easy to mix up
+  const { m, gym } = firstDay();
+  gym();
+  m.saveCard({ name: 'Biat', col: 1, type: 'normal', bal: K(500) });
+  m.check([{ id: m.s.cards[1].id, bal: K(420) }]);
+  expect(m.s.tx[0].w).toBe('Forgotten');
+  // due just after payday, taken just before it
+  const late = firstDay('2027-01-23');
+  late.gym(undefined, { day: 26 });
+  late.m.check([{ id: late.from, bal: K(920) }]);
+  late.m.roll('2027-01-26');
+  expect([late.card(), late.m.next(late.m.s.jobs[0])]).toEqual([920, '2027-02-26']);
+});
+
+test('a salary the balance check already found is not added twice', () => {
+  for (const day of ['2027-01-23', '2027-01-26']) {
+    const { m, from, card } = firstDay();
+    m.roll(day); // early, then late
+    m.check([{ id: from, bal: K(2985) }]); // 15TND were forgotten too
+    const f = m.paydaySuggestion();
+    const seen = m.copy();
+    seen.already(f.sal);
+    const left = seen.paydayLeft(f);
+    m.payday(f);
+    expect([card(), m.free(), m.start]).toEqual([2985, left, m.s.starts[m.s.starts.length - 1]]);
+    expect(m.s.tx.map((t) => [t.w, t.a / 1000]).sort()).toEqual([
+      ['Forgotten', 15],
+      ['Salary', 2000],
+    ]);
+  }
+  const { m, from, card } = firstDay();
+  m.check([{ id: from, bal: K(3000) }]); // weeks before payday: something else
+  m.roll('2027-01-25');
+  m.payday(m.paydaySuggestion());
+  expect(card()).toBe(5000);
+  const small = firstDay('2027-01-23');
+  small.m.check([{ id: small.from, bal: K(1100) }]);
+  small.m.payday(small.m.paydaySuggestion());
+  expect(small.card()).toBe(3100);
+});
+
+test('the first month starts on the last payday, so its payments show in Stats', () => {
+  const { m, from } = firstDay();
+  expect([m.start, m.s.end]).toEqual(['2026-12-25', '2027-01-24']);
+  m.saveSalary({ amt: K(2000), day: 1 });
+  expect([m.start, m.s.end]).toEqual(['2026-12-01', '2026-12-31']);
+  m.pay({ amt: K(5), what: 'Other', from: `c:${from}` }, T);
+  m.saveSalary({ amt: K(2000), day: 25 });
+  expect(m.start).toBe('2026-12-01'); // never moved once there is something in it
 });

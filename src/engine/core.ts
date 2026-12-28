@@ -4,7 +4,14 @@ import type { ISODate, Millimes } from './types';
 /** Where money sits: c = card, p = basket or pot, g = goal, l = savings not in a goal, d = what's left of a debt. */
 export type Key = `${'c' | 'p' | 'g' | 'l' | 'd'}:${string}`;
 export type Move = [Key, Millimes];
-export type Card = { id: string; name: string; col: number; type: 'normal' | 'food' | 'save'; bal: Millimes };
+export type Card = {
+  id: string;
+  name: string;
+  col: number;
+  type: 'normal' | 'food' | 'save';
+  bal: Millimes;
+  on?: ISODate;
+}; // on: the day I typed its first balance
 export type Job = {
   id: string;
   name: string;
@@ -16,7 +23,7 @@ export type Job = {
   freq?: 'month' | 'week';
   day?: number;
   days?: number[]; // 1 = Monday
-  skip?: ISODate; // paid early: nothing leaves up to and including this day
+  skip?: ISODate; // asleep: nothing leaves up to and including this day
 };
 export type Goal = { id: string; name: string; saved: Millimes; target: Millimes; by: ISODate | '' };
 export type Debt = { id: string; dir: 'owe' | 'owed'; name: string; total: Millimes; left: Millimes };
@@ -35,7 +42,7 @@ export type Tx = {
   auto?: boolean; // saved by the app, not by me
   job?: boolean; // an automatic payment
   jid?: string; // which one
-  skip?: ISODate; // what it skipped when paid early
+  skip?: ISODate; // what it skipped when paid early, '' for nothing
   fix?: boolean; // a balance correction
   nd?: string; // the debt this entry created
   pd?: boolean; // the salary that opened its month
@@ -110,6 +117,7 @@ export type PaydayForm = {
   goals: Record<string, Millimes>;
   baskets: Record<string, Millimes>;
   fun: Millimes;
+  in?: boolean; // it was already in the balance I typed for its card
 };
 
 /** Entries from day `d` on. The list is newest first, so older ones are never looked at. */
@@ -164,7 +172,28 @@ export class Money {
     return addDays(this.s.ran > this.s.date ? this.s.ran : this.s.date, 1);
   }
   next(j: Job) {
-    for (let d = this.fresh, i = 0; i < 70; i++, d = addDays(d, 1)) if (this.hit(j, d)) return d;
+    const from = j.skip && j.skip > this.fresh ? j.skip : this.fresh;
+    for (let d = from, i = 0; i < 70; i++, d = addDays(d, 1)) if (this.hit(j, d)) return d;
+  }
+  /** Holds nothing until payday: a payment with none left before then, or a basket or pot I put to sleep. */
+  asleep(j: Job) {
+    if (j.kind === 'out') return !this.occ(j, this.fresh, this.s.end);
+    return j.kind !== 'in' && !!j.skip && !j.held;
+  }
+  /** The `skip` that lets a payment sleep until payday, and then for `more` payments. */
+  private nap(j: Job, more: number) {
+    const last = addDays(this.s.end, 366);
+    let skip: ISODate | undefined;
+    for (let d = this.fresh; d <= last; d = addDays(d, 1)) {
+      if (!this.hit({ ...j, skip: undefined }, d)) continue;
+      if (d > this.s.end && more-- <= 0) break;
+      skip = d;
+    }
+    return skip;
+  }
+  /** How many payments after payday it sleeps through. */
+  extra(j: Job) {
+    return j.skip ? this.occ({ ...j, skip: undefined }, addDays(this.s.end, 1), j.skip) : 0;
   }
   baskets() {
     return this.s.jobs.filter((j) => j.kind === 'basket');
@@ -224,7 +253,14 @@ export class Money {
   spentOn(d: ISODate, to = d) {
     return sum(
       since(this.s.tx, d).filter(
-        (t) => t.k === 'pay' && !t.job && !t.fix && t.d <= to && t.src[0] === 'c' && this.card(kid(t.src)),
+        (t) =>
+          t.k === 'pay' &&
+          !t.job &&
+          !t.fix &&
+          !(t.bk && !t.mv.some((x) => x[0][0] === 'c')) && // a basket, from before the app
+          t.d <= to &&
+          t.src[0] === 'c' &&
+          this.card(kid(t.src)),
       ),
       (t) =>
         t.a +
@@ -354,12 +390,16 @@ export class Money {
         ]
       : [[k, a]];
   }
+  /** From before I typed this card's balance, so already out of it: only history, and this month's basket. */
+  old(f: Pick<PayForm, 'from' | 'd'>) {
+    const c = f.from[0] === 'c' && this.card(kid(f.from));
+    return !!c && !!f.d && f.d < (c.on ?? this.s.starts[0]);
+  }
   /** The basket goes down whichever card pays; anything over comes from free money. Last month's baskets are closed. */
   payMv(f: Pick<PayForm, 'amt' | 'what' | 'from' | 'd'>): Move[] {
     const j = f.what.startsWith('b:') ? this.job(kid(f.what)) : undefined;
-    if (!j) return this.out(f.from, f.amt);
-    const b = (f.d ?? this.s.date) >= this.start ? Math.min(f.amt, j.held) : 0;
-    return [...(b ? [[`p:${j.id}`, -b] as Move] : []), ...this.out(f.from, f.amt)];
+    const b = j && (f.d ?? this.s.date) >= this.start ? Math.min(f.amt, j.held) : 0;
+    return [...(j && b ? [[`p:${j.id}`, -b] as Move] : []), ...(this.old(f) ? [] : this.out(f.from, f.amt))];
   }
   apply(mv: Move[], sign = 1) {
     const s = this.s;
@@ -427,7 +467,8 @@ export class Money {
       this.revert(o);
       this.s.tx = this.s.tx.filter((t) => t !== o);
     }
-    this.enough(f.amt, this.room(f.from), T);
+    const old = this.old(f);
+    if (!old) this.enough(f.amt, this.room(f.from), T);
     const j = f.what.startsWith('b:') ? this.job(kid(f.what)) : undefined;
     this.need(j || (f.what && !f.what.startsWith('b:')), 'Pick what it was for.');
     const mv = this.payMv(f);
@@ -451,7 +492,9 @@ export class Money {
       ...(j && { bk: j.id }),
       ...kept,
     });
-    return j && mv[0][0][0] === 'p' ? `${j.name}: ${T(j.held)} left.` : 'Saved.';
+    const left = j && mv[0]?.[0][0] === 'p' ? `${j.name}: ${T(j.held)} left.` : '';
+    if (old) return `Saved in your history. ${this.nm(f.from)} stays the same. ${left}`.trim();
+    return left || 'Saved.';
   }
   /** Same payment as last time, today. */
   again(id: string, T: Fmt) {
@@ -516,8 +559,12 @@ export class Money {
     this.s.debts = this.s.debts.filter((d) => d.id !== id);
     return 'Debt removed.';
   }
-  /** Editing a basket keeps what was already spent from it. */
-  saveBasket(f: { id?: string; name: string; amt: Millimes }) {
+  /** What a basket holds with `amt` a month: what was already spent from it stays spent. */
+  kept(o: Job | undefined, amt: Millimes) {
+    return o && !this.asleep(o) ? Math.max(0, o.held + amt - o.amt) : amt;
+  }
+  /** `left`: what is still in it now, when I say so. Nothing left puts it to sleep until payday. */
+  saveBasket(f: { id?: string; name: string; amt: Millimes; left?: Millimes }) {
     this.amount(f.amt);
     const name = this.name(f.name);
     const o = f.id ? this.job(f.id) : undefined;
@@ -525,11 +572,17 @@ export class Money {
       !this.baskets().some((j) => j !== o && j.name.toLowerCase() === name.toLowerCase()),
       `You already have a basket called ${name}.`,
     );
-    if (o) Object.assign(o, { name, held: Math.max(0, o.held + f.amt - o.amt), amt: f.amt });
-    else this.s.jobs.push({ id: newId(), name, amt: f.amt, kind: 'basket', from: '', held: f.amt });
-    return `${name} saved.`;
+    const kept = this.kept(o, f.amt);
+    const z = f.left === undefined ? !!o && this.asleep(o) : !f.left;
+    const held = z ? 0 : (f.left ?? kept);
+    this.need(held <= Math.max(f.amt, kept), "There can't be more left than it gets in a month.");
+    const x = { name, amt: f.amt, held, skip: z ? this.s.end : undefined };
+    if (o) Object.assign(o, x);
+    else this.s.jobs.push({ id: newId(), kind: 'basket', from: '', ...x });
+    return `${name} saved${z ? ', asleep' : ''}.`;
   }
-  saveJob(f: Omit<Job, 'id' | 'held'> & { id?: string }) {
+  /** `z`: asleep until payday (0), or for that many payments more. */
+  saveJob(f: Omit<Job, 'id' | 'held' | 'skip'> & { id?: string; z?: number }) {
     this.amount(f.amt);
     const name = this.name(f.name);
     const o = f.id ? this.job(f.id) : undefined;
@@ -541,23 +594,26 @@ export class Money {
     const j: Job = { id: o?.id ?? newId(), name, amt: f.amt, kind: f.kind, from: f.from, held: 0 };
     if (f.kind === 'pot') {
       if (f.limit) j.limit = f.limit;
-      j.held = o?.kind === 'pot' ? o.held : f.amt;
-      if (j.limit) j.held = Math.min(j.held, j.limit);
+      const kept = o?.kind === 'pot' && !this.asleep(o) ? o.held : f.amt;
+      j.held = f.z === undefined ? (j.limit ? Math.min(kept, j.limit) : kept) : 0;
+      if (f.z !== undefined) j.skip = this.s.end;
     } else {
       j.freq = f.freq ?? 'month';
       if (j.freq === 'week') j.days = [...f.days!].sort((a, b) => a - b);
       else j.day = Math.min(31, Math.max(1, Math.round(f.day ?? 1)));
-      if (o?.skip) j.skip = o.skip;
+      if (j.kind === 'in') j.skip = o?.skip;
+      else if (f.z !== undefined) j.skip = this.nap(j, f.z);
       if (o && o.freq !== 'week' && j.freq === 'month' && o.day !== j.day) {
-        // a new day counts from the month after the last one that ran, or that I paid early
+        // a new day counts from the month after the last one that ran, or that it slept through
         const ran = since(this.s.tx, inMonth(this.s.date, 0)).find((t) => t.auto && t.jid === o.id)?.d ?? '';
-        const last = o.skip && o.skip > ran ? o.skip : ran;
-        if (last) j.skip = inMonth(last, 0, 31);
+        const last = j.skip && o.skip && o.skip > ran ? o.skip : ran;
+        const keep = last && inMonth(last, 0, 31);
+        if (keep && keep > (j.skip ?? '')) j.skip = keep;
       }
     }
     if (o) this.s.jobs[this.s.jobs.indexOf(o)] = j;
     else this.s.jobs.push(j);
-    return `${name} saved.`;
+    return `${name} saved${this.asleep(j) ? ', asleep' : ''}.`;
   }
   /** Basket, pot, top-up or automatic payment. Whatever it held is free again. */
   delJob(id: string) {
@@ -566,21 +622,6 @@ export class Money {
     this.s.jobs = this.s.jobs.filter((x) => x !== j);
     this.s.gone[`p:${id}`] = j.name;
     return `${j.name} removed.`;
-  }
-  /** I already paid the next one. */
-  payNow(id: string) {
-    const j = this.job(id);
-    const n = j && this.next(j);
-    this.need(j && n, 'Nothing to pay soon.');
-    const skip = j.skip;
-    j.skip = n;
-    this.rec(j.name, j.amt, 'pay', [[`c:${j.from}`, -j.amt]], {
-      src: `c:${j.from}`,
-      job: true,
-      jid: j.id,
-      skip: skip ?? '',
-    });
-    return `${j.name} paid.`;
   }
   saveGoal(f: { id?: string; name: string; amt: Millimes; mon: number }) {
     this.amount(f.amt);
@@ -615,7 +656,14 @@ export class Money {
         f.type !== 'save' || !this.s.cards.some((x) => x.type === 'save'),
         'You already have a savings card.',
       );
-      c = { id: newId(), name, col: f.col, type: f.type, bal: f.type === 'save' ? 0 : f.bal };
+      c = {
+        id: newId(),
+        name,
+        col: f.col,
+        type: f.type,
+        bal: f.type === 'save' ? 0 : f.bal,
+        on: this.s.date,
+      };
       this.s.cards.push(c);
       if (c.type === 'save') this.s.loose += f.bal - this.sav();
     } else {
@@ -667,6 +715,13 @@ export class Money {
       this.s.end = endAfter(before > date ? before : date, day);
       this.s.payDay = day;
     }
+    // the first month began on the payday before I had the app
+    if (this.s.starts.length === 1 && !this.s.tx.length) {
+      const { date } = this.s;
+      const p = inMonth(date, 0, day);
+      for (const c of this.s.cards) c.on ??= this.start;
+      this.s.starts = [p <= date ? p : inMonth(date, -1, day)];
+    }
     return 'Salary saved.';
   }
   addCat(n: string) {
@@ -705,21 +760,55 @@ export class Money {
     this.s.tx = this.s.tx.filter((x) => x !== t);
     return 'Deleted.';
   }
+  /** The monthly payment the bank took before its day, when a card misses exactly that much. */
+  tookEarly(id: string, d: Millimes) {
+    const week = addDays(this.s.date, 7);
+    const to = this.s.end > week ? this.s.end : week;
+    return this.s.jobs
+      .filter((j) => j.kind === 'out' && j.freq !== 'week' && j.from === id && j.amt === -d)
+      .map((j) => ({ j, on: this.next(j) ?? '' }))
+      .filter((x) => x.on && x.on <= to)
+      .sort((a, b) => a.on.localeCompare(b.on))[0];
+  }
+  /** The salary I'm waiting for could already be in a balance typed that day. */
+  private nearPayday(on: ISODate) {
+    return (this.s.due || this.early) && on >= addDays(this.nextSalary, -10);
+  }
+  /** Only I know: I typed the first balance of its card in the days the salary can arrive. */
+  get maybeIn() {
+    const on = this.salaryCard()?.on;
+    return !!on && this.nearPayday(on);
+  }
+  /** Close to payday, that much more on the salary's card is the salary. */
+  isSalary(id: string, d: Millimes, on = this.s.date) {
+    return this.nearPayday(on) && this.s.salary > 0 && id === this.salaryCard()?.id && d >= this.s.salary / 2;
+  }
+  private fixed(k: Key, d: Millimes, on = this.s.date) {
+    this.rec(d < 0 ? 'Forgotten' : 'Found', Math.abs(d), d < 0 ? 'pay' : 'in', [[k, d]], {
+      src: k,
+      d: on,
+      fix: true,
+    });
+  }
   /** Match the app with the bank. The difference is kept as Forgotten or Found, never as today's spending. */
   check(real: { id: string; bal: Millimes }[]) {
     let n = 0;
+    const took: string[] = [];
     for (const r of real) {
       const c = this.card(r.id);
       const d = c ? r.bal - c.bal : 0;
       if (!c || c.type === 'save' || !d) continue;
       n++;
-      this.rec(d < 0 ? 'Forgotten' : 'Found', Math.abs(d), d < 0 ? 'pay' : 'in', [[`c:${c.id}`, d]], {
-        src: `c:${c.id}`,
-        fix: true,
-      });
+      const src: Key = `c:${c.id}`;
+      const e = this.tookEarly(c.id, d);
+      if (e) {
+        this.rec(e.j.name, e.j.amt, 'pay', [[src, d]], { src, job: true, jid: e.j.id, skip: e.j.skip ?? '' });
+        e.j.skip = e.on;
+        took.push(` The bank took ${e.j.name} early, so it sleeps now.`);
+      } else this.fixed(src, d);
     }
     if (real.length >= this.pool().length) this.s.chk = false;
-    return n ? 'Fixed.' : 'Everything matches.';
+    return n ? `Fixed.${took.join('')}` : 'Everything matches.';
   }
 
   /** The sections of a page, in my order. One that is hidden now keeps its place. */
@@ -774,7 +863,7 @@ export class Money {
   paydayLeft(f: PaydayForm) {
     return (
       this.carry() +
-      f.sal -
+      (f.in ? 0 : f.sal) -
       this.nextJobs() -
       f.fun -
       sum(Object.values(f.goals), (x) => x) -
@@ -791,6 +880,17 @@ export class Money {
       fun: this.baskets().length ? 0 : Math.round(this.s.salary / 100_000) * 10_000,
     };
   }
+  /** The balance check found the salary before I said it arrived: what it found becomes the salary. */
+  already(sal: Millimes) {
+    const t = this.s.tx.find(
+      (x) => x.fix && x.k === 'in' && x.src[0] === 'c' && this.isSalary(kid(x.src), x.a, x.d),
+    );
+    if (!t) return false;
+    this.revert(t);
+    this.s.tx = this.s.tx.filter((x) => x !== t);
+    if (t.a !== sal) this.fixed(t.src, t.a - sal, t.d);
+    return true;
+  }
   payday(f: PaydayForm) {
     const m = this.salaryCard();
     const tot = sum(Object.values(f.goals), (x) => x);
@@ -798,12 +898,14 @@ export class Money {
     const pd = early || this.s.due;
     this.need(f.sal > 0, 'Type your salary.');
     this.need(m, 'Add a card first, in Settings.');
+    this.already(f.sal);
     this.need(this.paydayLeft(f) >= 0, "That's more than you have.");
-    this.need(m.bal + f.sal >= tot, `There isn't enough on ${m.name} for your goals.`);
+    this.need(m.bal + (f.in ? 0 : f.sal) >= tot, `There isn't enough on ${m.name} for your goals.`);
     const pots: Move[] = [];
     for (const j of this.s.jobs) {
       if (j.kind === 'basket') j.amt = j.held = f.baskets[j.id] ?? 0;
       if (j.kind === 'pot' && this.potAdd(j)) pots.push([`p:${j.id}`, this.potAdd(j)]);
+      if (j.kind === 'basket' || (j.kind === 'pot' && pd)) j.skip = undefined;
     }
     if (early) {
       const end = this.nextEnd();
@@ -811,7 +913,11 @@ export class Money {
       this.s.end = end;
     }
     this.s.due = false;
-    this.rec('Salary', f.sal, 'in', [[`c:${m.id}`, f.sal], ...pots], { src: `c:${m.id}`, ...(pd && { pd }) });
+    this.rec('Salary', f.sal, 'in', [...(f.in ? [] : [[`c:${m.id}`, f.sal] as Move]), ...pots], {
+      src: `c:${m.id}`,
+      ...(f.in && { sub: 'already in the balance you typed' }),
+      ...(pd && { pd }),
+    });
     for (const g of this.s.goals) {
       const a = f.goals[g.id];
       if (a > 0)
@@ -847,6 +953,7 @@ export class Money {
           for (const j of s.jobs) {
             if (j.kind === 'basket') j.held = j.amt;
             if (j.kind === 'pot') j.held += this.monthly(j);
+            if (j.kind === 'basket' || j.kind === 'pot') j.skip = undefined;
           }
       }
       for (const j of s.jobs) {

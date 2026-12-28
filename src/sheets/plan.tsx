@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Animated, useAnimatedValue, View } from 'react-native';
 import type { Card, Job, Money, PaydayForm } from '../engine/core';
-import { Say } from '../engine/core';
+import { Say, sum } from '../engine/core';
 import { parseBalance, toInput } from '../engine/money';
 import { daysBetween, monthsBetween } from '../engine/period';
 import type { ISODate } from '../engine/types';
-import { tnd, useMoney } from '../state/Store';
+import { tnd, useMoney, useStore } from '../state/Store';
+import { Sleeper } from '../ui/Calm';
+import { Dial } from '../ui/Dial';
 import { monthYear, nth, plural, short, WD } from '../ui/date';
 import {
   Amount,
@@ -16,36 +18,125 @@ import {
   Label,
   Line,
   Mute,
+  Num,
   PriceInput,
   Row,
   Tap,
   Txt,
+  useFmt,
   type Option,
 } from '../ui/kit';
 import { onDays } from '../ui/money';
+import { EASE, ms } from '../ui/motion';
 import { C, CARD_NAMES, CARDS, FONT } from '../ui/theme';
-import { Body, change, freeChange, Save, soft, typed, useTry } from './form';
+import { Body, change, freeChange, Save, soft, typed, useShort, useTry } from './form';
 import { Gone } from './pay';
 
+/** The card on top of a form. A tap puts it to sleep, or wakes it up. */
+function Tuck({
+  z,
+  date,
+  onPress,
+  children,
+}: {
+  z: boolean;
+  date: string;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <View style={{ alignItems: 'center', marginTop: 18 }}>
+      <Tap
+        flat
+        onPress={onPress}
+        accessibilityRole="switch"
+        accessibilityLabel="Asleep: it doesn't touch your money"
+        accessibilityState={{ checked: z }}
+        style={{ paddingHorizontal: 12, paddingBottom: 10 }}
+      >
+        <Sleeper k={2.4} z={z} date={date} />
+      </Tap>
+      <View style={{ minHeight: 42, justifyContent: 'center', marginTop: 6 }}>{children}</View>
+    </View>
+  );
+}
+/** When money is set aside again; the salary can be late. */
+const payday = (m: Money) => (m.s.due ? 'payday' : short(m.nextSalary));
+
+/** The ring is the basket: turn it to what's left. Empty puts it to sleep, a tap on the card fills it again. */
 export function BasketForm({ arg }: { arg?: string }) {
   const m = useMoney();
   const o = arg ? m.job(arg) : undefined;
-  const [f, setF] = useState({ name: o?.name ?? '', amt: toInput(o?.amt) });
-  const go = (n: Money) => n.saveBasket({ id: o?.id, name: f.name, amt: typed(f.amt) });
-  const n = useTry(m, (x) => x.saveBasket({ id: o?.id, name: f.name.trim() || 'x', amt: typed(f.amt) }), f);
+  const [f, setF] = useState<{ name: string; amt: string; left?: string }>({
+    name: o?.name ?? '',
+    amt: toInput(o?.amt),
+  });
+  const make = (name: string) => ({
+    id: o?.id,
+    name,
+    amt: typed(f.amt),
+    left: f.left === undefined ? undefined : typed(f.left),
+  });
+  const n = useTry(m, (x) => x.saveBasket(make(f.name.trim() || 'x')), f);
+  const short = useShort();
   if (arg && !o) return <Gone />;
+  const amt = soft(f.amt);
+  const slept = !!o && m.asleep(o);
+  const kept = amt ? m.kept(o, amt) : 0;
+  const z = f.left === undefined ? slept : f.left === '0';
+  const left = z ? 0 : f.left === undefined ? kept : soft(f.left);
   const free = freeChange(m, n);
+  const back = m.s.due ? 'on payday' : `on ${payday(m)}`;
+  const tell = !n
+    ? ''
+    : !z
+      ? free && `${free}. ${change('A day', m.allow(), n.allow())}`
+      : free
+        ? `${free}. It fills up again ${back}.`
+        : `It touches nothing before ${payday(m)}. Still ${tnd(n.free())} free.`;
+  const asks = !amt
+    ? 'Type how much it gets each month first.'
+    : f.left !== undefined && left < amt
+      ? `It fills up again ${back}.`
+      : "Already spent some? Turn the ring to what's left.";
   return (
     <Body
       foot={
         <Save
-          go={go}
-          preview={free ? `${free}. ${change('A day', m.allow(), n!.allow())}` : ''}
+          still
+          go={(x) => x.saveBasket(make(f.name))}
+          preview={tell}
           extra={o ? [{ label: 'Remove it', red: true, go: (x) => x.delJob(o.id) }] : []}
         />
       }
     >
       <H>{o ? 'Edit basket' : 'New basket'}</H>
+      <Dial
+        max={Math.max(amt, kept)}
+        value={left}
+        text={f.left === undefined ? toInput(kept) : f.left}
+        zero="0"
+        onChange={(left) => setF((x) => ({ ...x, left }))}
+        c={C.ac}
+        bg={C.ring}
+        label="Left in it now, in TND"
+        top="Left now"
+        under={amt ? `of ${tnd(amt)}` : ''}
+        instead={
+          z ? (
+            <Tap
+              flat
+              onPress={() => setF((x) => ({ ...x, left: slept ? toInput(amt) : undefined }))}
+              accessibilityLabel="Asleep until payday. Fill it again"
+            >
+              <Sleeper k={1.75} z was={slept && f.left === undefined} date={payday(m)} />
+            </Tap>
+          ) : undefined
+        }
+      />
+      <Txt style={{ textAlign: 'center', marginTop: 10, minHeight: short ? 0 : 40 }}>
+        {z ? 'Asleep until payday' : asks}
+      </Txt>
       <Field
         label="Name"
         placeholder="Going out, groceries…"
@@ -74,9 +165,16 @@ const NAMES = {
   out: 'Rent, a subscription…',
   pot: 'Electricity, insurance…',
 };
+const MOST = 11; // paid for a year
+/** What the form starts with. One that only sleeps because nothing is left to pay wakes up by itself. */
+const sleeps = (m: Money, o?: Job) => {
+  if (!o || !o.skip || !m.asleep(o)) return undefined;
+  return o.kind === 'pot' ? 0 : o.skip >= m.fresh ? m.extra(o) : undefined;
+};
 /** `arg`: one to edit, or the kind of a new one. Without it, the form asks. */
 export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' } }) {
   const m = useMoney();
+  const { say } = useStore();
   const id = typeof arg === 'string' ? arg : undefined;
   const o = id ? m.job(id) : undefined;
   const kind = (o?.kind ?? (typeof arg === 'object' ? arg.kind : 'out')) as 'in' | 'out' | 'pot';
@@ -90,17 +188,20 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
     day: String(o?.day ?? (topUp ? 1 : 5)),
     days: o?.days ?? [1, 2, 3, 4, 5],
     // the salary fills the main card, so a top-up is most likely for the food card
+    // asleep: 0 until payday, more for the payments after that
+    z: sleeps(m, o),
     from: o?.from ?? ((topUp && m.pool().find((c) => c.type === 'food')) || m.pool()[0])?.id ?? '',
   }));
   const set = (x: Partial<typeof f>) => setF((y) => ({ ...y, ...x }));
-  const make = (name: string) => {
+  const make = (name: string, amt = typed(f.amt), z = f.z) => {
     const day = Math.round(Number(f.day));
     if (f.kind !== 'pot' && f.freq === 'month' && !(day >= 1 && day <= 31))
       throw new Say('The day is a number from 1 to 31.');
     return {
       id: o?.id,
       name,
-      amt: typed(f.amt),
+      amt,
+      z,
       kind: f.kind as Job['kind'],
       from: f.from,
       limit: f.kind === 'pot' ? typed(f.limit) || undefined : undefined,
@@ -111,20 +212,42 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
   };
   const go = (n: Money) => n.saveJob(make(f.name));
   const n = useTry(m, (x) => x.saveJob(make(f.name.trim() || 'x')), f);
+  // how its card looks, before there is an amount too
+  const look = useTry(m, (x) => x.saveJob(make(f.name.trim() || 'x', soft(f.amt) || 1000)), f);
   if (id && !o) return <Gone />;
+  const mine = (x: Money) => (o ? x.job(o.id)! : x.s.jobs[x.s.jobs.length - 1]);
+  const j = look && mine(look);
+  const z = j ? look.asleep(j) : f.z !== undefined;
+  const next = j && f.kind === 'out' ? look.next(j) : undefined;
+  const tap = () => {
+    if (!z) return set({ z: 0 });
+    set({ z: undefined });
+    const n = m.copy();
+    try {
+      n.saveJob(make('x', 1000, undefined));
+    } catch {
+      return; // not filled in yet
+    }
+    if (n.asleep(mine(n))) say('It has nothing to pay before payday.');
+  };
+  // a pot with money in it is never asleep
+  const card = f.kind === 'out' || (f.kind === 'pot' && (o?.kind !== 'pot' || m.asleep(o)));
+  const asks =
+    f.kind === 'pot' ? 'Starting with the next salary? Tap the card.' : 'Already paid it? Tap the card.';
   const tell = () => {
     if (!n) return '';
-    const j = o ? n.job(o.id)! : n.s.jobs[n.s.jobs.length - 1];
+    const j = mine(n);
     if (j.kind === 'in')
       return `${n.nm(`c:${j.from}`)} gets ${tnd(j.amt)} ${j.freq === 'week' ? onDays(j.days!) : `on ${short(n.next(j)!)}`}. You don't have to do anything.`;
     const free = freeChange(m, n);
-    if (j.kind === 'pot') return free;
+    const still = free || `Still ${tnd(n.free())} free.`;
+    if (j.kind === 'pot') return n.asleep(j) ? `It starts with your next salary. ${still}` : free;
+    if (n.asleep(j)) return `It doesn't touch your money before that. ${still}`;
     const times = n.occ(j, n.fresh, n.s.end);
-    if (times) return `${plural(times, 'time')} before the ${nth(m.s.payDay)}. ${free}`.trim();
-    const next = n.next(j);
-    return `Starts ${next ? short(next) : 'next month'}. ${free}`.trim();
+    if (times > 1) return `${plural(times, 'time')} before the ${nth(m.s.payDay)}. ${free}`.trim();
+    return `Leaves on ${short(n.next(j)!)}. ${free}`.trim();
   };
-  const card = (
+  const from = (
     <>
       <Label>{topUp ? 'Into which card?' : 'From'}</Label>
       {m.pool().length ? (
@@ -140,20 +263,38 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
         <Save
           go={go}
           preview={tell()}
-          extra={
-            o
-              ? [
-                  ...(o.kind === 'out'
-                    ? [{ label: 'I already paid the next one', go: (x: Money) => x.payNow(o.id) }]
-                    : []),
-                  { label: 'Remove it', red: true, go: (x: Money) => x.delJob(o.id) },
-                ]
-              : []
-          }
+          extra={o ? [{ label: 'Remove it', red: true, go: (x: Money) => x.delJob(o.id) }] : []}
         />
       }
     >
       <H>{o ? 'Edit' : NEW[f.kind]}</H>
+      {card && (
+        <Tuck z={z} date={next ? short(next) : payday(m)} onPress={tap}>
+          {!z ? (
+            <Txt>{asks}</Txt>
+          ) : f.kind === 'pot' || !next ? (
+            <Txt>Asleep until payday</Txt>
+          ) : f.freq === 'week' ? (
+            <Txt>next one on {short(next)}</Txt>
+          ) : (
+            <Line style={{ gap: 12 }}>
+              <StepButton
+                sign="−"
+                label="One month less"
+                off={!f.z}
+                onPress={() => set({ z: Math.max(0, (f.z ?? 0) - 1) })}
+              />
+              <Txt style={{ minWidth: 142, textAlign: 'center' }}>next one on {short(next)}</Txt>
+              <StepButton
+                sign="+"
+                label="One month more"
+                off={f.z === MOST}
+                onPress={() => set({ z: Math.min(MOST, (f.z ?? 0) + 1) })}
+              />
+            </Line>
+          )}
+        </Tuck>
+      )}
       {(o ? !topUp : !arg) && (
         <>
           <Label>What should it do?</Label>
@@ -175,7 +316,7 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
         value={f.amt}
         onChangeText={(amt) => set({ amt })}
       />
-      {topUp && card}
+      {topUp && from}
       {f.kind === 'pot' ? (
         <Field
           label="Stop when it reaches (optional)"
@@ -225,7 +366,7 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
           )}
         </>
       )}
-      {!topUp && card}
+      {!topUp && from}
     </Body>
   );
 }
@@ -436,9 +577,20 @@ export function SalaryForm() {
 }
 
 const STEP = 10_000;
-const StepButton = ({ sign, label, onPress }: { sign: '−' | '+'; label: string; onPress: () => void }) => (
+const StepButton = ({
+  sign,
+  label,
+  off,
+  onPress,
+}: {
+  sign: '−' | '+';
+  label: string;
+  off?: boolean;
+  onPress: () => void;
+}) => (
   <Tap
-    onPress={onPress}
+    onPress={off ? () => {} : onPress}
+    accessibilityState={{ disabled: !!off }}
     hitSlop={5}
     accessibilityLabel={label}
     style={{
@@ -448,6 +600,7 @@ const StepButton = ({ sign, label, onPress }: { sign: '−' | '+'; label: string
       backgroundColor: C.s3,
       alignItems: 'center',
       justifyContent: 'center',
+      opacity: off ? 0.35 : 1,
     }}
   >
     <Txt w={700} s={16} maxFontSizeMultiplier={1.1}>
@@ -497,6 +650,81 @@ function Stepper({
     />
   );
 }
+/** The salary lands on its card. A tap says the card already had it: it slides in, and nothing is added. */
+function Landing({ sal, c, isIn, onPress }: { sal: number; c: Card; isIn: boolean; onPress: () => void }) {
+  const { T } = useFmt();
+  const v = useAnimatedValue(isIn ? 1 : 0);
+  useEffect(() => {
+    Animated.timing(v, {
+      toValue: isIn ? 1 : 0,
+      duration: ms(550),
+      easing: EASE,
+      useNativeDriver: true,
+    }).start();
+  }, [isIn, v]);
+  const slip = v.interpolate({ inputRange: [0, 1], outputRange: [0, 62] });
+  const push = v.interpolate({ inputRange: [0, 0.6, 0.8, 1], outputRange: [0, 0, 5, 0] });
+  return (
+    <>
+      <Tap
+        flat
+        onPress={onPress}
+        accessibilityRole="switch"
+        accessibilityLabel={`The salary was already on ${c.name}`}
+        accessibilityState={{ checked: isIn }}
+        style={{ height: 176, marginTop: 12 }}
+      >
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: 22,
+            right: 22,
+            height: 70,
+            borderRadius: 18,
+            backgroundColor: C.gr,
+            paddingVertical: 10,
+            paddingHorizontal: 16,
+            transform: [{ translateY: slip }],
+          }}
+        >
+          <Line>
+            <Txt w={600} s={16} c={C.dark}>
+              Salary
+            </Txt>
+            <Txt w={600} s={16} c={C.dark}>
+              +{T(sal)}
+            </Txt>
+          </Line>
+        </Animated.View>
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: 42,
+            height: 134,
+            borderRadius: 24,
+            backgroundColor: CARDS[c.col],
+            paddingVertical: 16,
+            paddingHorizontal: 18,
+            justifyContent: 'space-between',
+            transform: [{ translateY: push }],
+          }}
+        >
+          <Txt w={600} c="#fff" numberOfLines={1}>
+            {c.name}
+          </Txt>
+          <Num v={c.bal + (isIn ? 0 : sal)} s={33} c="#fff" unit="#fff" />
+        </Animated.View>
+      </Tap>
+      <Txt style={{ textAlign: 'center', marginTop: 10, minHeight: 40 }}>
+        {isIn
+          ? `It was already in the ${tnd(c.bal)} you typed.`
+          : `Was it already in the ${tnd(c.bal)} you typed? Tap the card.`}
+      </Txt>
+    </>
+  );
+}
 /** My salary, split before I start spending it. */
 export function Payday() {
   const m = useMoney();
@@ -511,15 +739,28 @@ export function Payday() {
       ...baskets.map((j) => [j.id, toInput(s.baskets[j.id])]),
     ]),
   }));
+  const [isIn, setIsIn] = useState(false);
+  const n = m.copy();
+  const twice = n.already(soft(f.sal));
+  const c = m.salaryCard();
+  const asks = !!c && !twice && m.maybeIn;
   const read = (get: (t: string | undefined) => number): PaydayForm => ({
     sal: get(f.sal),
+    in: asks && isIn,
     fun: get(f.fun),
     goals: Object.fromEntries(goals.map((g) => [g.id, get(f[g.id])])),
     baskets: Object.fromEntries(baskets.map((j) => [j.id, get(f[j.id])])),
   });
-  const left = m.paydayLeft(read(soft));
+  const left = n.paydayLeft(read(soft));
   const days = daysBetween(m.s.date, m.pdEnd()) + 1;
-  const carry = m.carry();
+  const carry = n.carry() - (asks && isIn ? soft(f.sal) : 0);
+  const before = asks
+    ? carry < 0
+      ? ['Already spent', 'from this salary']
+      : [`Already on your card${m.pool().length > 1 ? 's' : ''}`, 'before this salary']
+    : m.toppedUp
+      ? ['You already have', 'top-ups and baskets included']
+      : ['Left from last month', 'baskets included'];
   const perDay = Math.max(0, Math.floor(left / days / 1000) * 1000);
   const stepper = (key: string) => ({
     value: f[key],
@@ -527,22 +768,35 @@ export function Payday() {
     onAdd: (by: number) => setF((x) => ({ ...x, [key]: toInput(Math.max(0, soft(x[key]) + by)) })),
   });
   return (
-    <Body foot={<Save label="Looks good" go={(n) => n.payday(read(typed))} />}>
+    <Body
+      foot={
+        <Save
+          label="Looks good"
+          go={(n) => {
+            n.payday(read(typed));
+            const held = sum(
+              n.s.jobs.filter((j) => j.kind !== 'in'),
+              (j) => n.held(j),
+            );
+            return `Salary arrived.${held ? ` ${tnd(held)} set aside.` : ''}`;
+          }}
+        />
+      }
+    >
       <H>Salary arrived</H>
+      {asks && <Landing sal={soft(f.sal)} c={c} isIn={isIn} onPress={() => setIsIn((x) => !x)} />}
       <Amount
         label="How much, in TND"
         placeholder="2000"
         value={f.sal}
         onChangeText={(sal) => setF((x) => ({ ...x, sal }))}
       />
-      <Mute style={{ marginTop: 10, marginBottom: 6 }}>Here's a suggestion. Change what you want.</Mute>
-      {carry !== 0 && (
-        <Row
-          title={m.toppedUp ? 'You already have' : 'Left from last month'}
-          sub={m.toppedUp ? 'top-ups and baskets included' : 'baskets included'}
-          right={(carry > 0 ? '+' : '') + tnd(carry)}
-        />
-      )}
+      <Mute style={{ marginTop: 10, marginBottom: 6 }}>
+        {twice &&
+          `It's already on ${m.salaryCard()?.name} since you compared it with your bank. It won't be added twice. `}
+        Here's a suggestion. Change what you want.
+      </Mute>
+      {carry !== 0 && <Row title={before[0]} sub={before[1]} right={(carry > 0 ? '+' : '') + tnd(carry)} />}
       <Row title="Automatic" sub="what you added in Plan" right={tnd(m.nextJobs())} />
       {goals.map((g) => (
         <Stepper

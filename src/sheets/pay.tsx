@@ -32,7 +32,7 @@ export const Kinds = ({ value, amt }: { value: Kind; amt: string }) => {
 const whats = (m: Money, now?: string): Option[] => {
   const bs = m.baskets();
   const xs: Option[] = [
-    ...bs.map((j): Option => [`b:${j.id}`, j.name, `${tnd(j.held)} left`]),
+    ...bs.map((j): Option => [`b:${j.id}`, j.name, m.asleep(j) ? 'asleep' : `${tnd(j.held)} left`]),
     ...m.s.cats
       .filter((c) => !bs.some((j) => j.name.toLowerCase() === c.toLowerCase()))
       .map((c): Option => [c, c]),
@@ -61,7 +61,12 @@ export function Pay({ arg }: { arg?: { id?: string; amt?: string } }) {
   const n = useTry(m, go, f);
   const a = soft(f.amt);
   const tell = () => {
-    if (!n || !a || t) return '';
+    if (!n || !a) return '';
+    if (m.old(f)) {
+      const c = m.card(f.from.slice(2))!;
+      return `Only saved in your history. You typed what was on ${c.name} after that day, so it stays at ${tnd(n.cBal(n.card(c.id)!))}.${j && n.job(j.id)!.held !== j.held ? ` ${j.name}: ${tnd(j.held)} → ${tnd(n.job(j.id)!.held)}.` : ''}`;
+    }
+    if (t) return '';
     const moves = m.payMv({ amt: a, what: f.what, from: f.from, d: f.d });
     const cards = split(m, moves); // empty unless two cards pay
     const free = freeChange(m, n);
@@ -319,6 +324,12 @@ export function Check({ arg }: { arg?: string }) {
   );
   const read = (c: { id: string; bal: number }) => (f[c.id]?.trim() ? parseBalance(f[c.id]) : c.bal);
   const diffs = cs.map((c) => ({ c, d: (read(c) ?? c.bal) - c.bal })).filter((x) => x.d);
+  const why = (id: string, d: number) => {
+    const e = m.tookEarly(id, d);
+    if (e) return `missing. That's ${e.j.name}, so it won't leave again on ${short(e.on)}.`;
+    if (m.isSalary(id, d)) return "more than expected. If it's your salary, it won't be added twice.";
+    return d < 0 ? 'missing, saved as Forgotten.' : 'more than expected, saved as Found.';
+  };
   const go = (n: Money) =>
     n.check(
       cs.map((c) => {
@@ -343,12 +354,7 @@ export function Check({ arg }: { arg?: string }) {
         <Save
           label={diffs.length ? 'Fix it' : 'Everything matches'}
           go={go}
-          preview={diffs
-            .map(
-              ({ c, d }) =>
-                `${c.name}: ${tnd(Math.abs(d))} ${d < 0 ? 'missing, saved as Forgotten' : 'more than expected, saved as Found'}.`,
-            )
-            .join('\n')}
+          preview={diffs.map(({ c, d }) => `${c.name}: ${tnd(Math.abs(d))} ${why(c.id, d)}`).join('\n')}
         />
       }
     >

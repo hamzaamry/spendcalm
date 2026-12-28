@@ -1,6 +1,8 @@
 import * as Splash from 'expo-splash-screen';
-import { Animated, View, type Easing } from 'react-native';
-import { OUT } from './motion';
+import { useEffect, useRef } from 'react';
+import { Animated, Easing, useAnimatedValue, View } from 'react-native';
+import { Txt } from './kit';
+import { EASE, ms, OUT, reduced } from './motion';
 import { C } from './theme';
 
 // The logo: a bank card, asleep, on an orange circle. Drawn around 0,0 on a circle 84 wide, the same
@@ -106,6 +108,136 @@ export const Asleep = ({ k = UNIT }: { k?: number }) => (
     <Eyes k={k} />
   </View>
 );
+
+/**
+ * The card of a payment or a basket. Awake: its money is set aside. Asleep: tucked in under a blanket, and it
+ * touches nothing. `was`: how it looked before, `date`: written on the blanket, `paid`: it pays, then falls asleep.
+ */
+export function Sleeper({
+  k,
+  z,
+  was = z,
+  paid,
+  date,
+}: {
+  k: number;
+  z: boolean;
+  was?: boolean;
+  paid?: boolean;
+  date?: string;
+}) {
+  const s = useAnimatedValue(was ? 1 : 0); // 1 = asleep
+  const jump = useAnimatedValue(0);
+  const lean = useAnimatedValue(0);
+  const breath = useAnimatedValue(0);
+  const now = useRef(was);
+  const big = !!date;
+  useEffect(() => {
+    if (now.current === z) return;
+    now.current = z;
+    const go = (v: Animated.Value, toValue: number, duration: number) =>
+      Animated.timing(v, { toValue, duration: ms(duration), easing: EASE, useNativeDriver: true });
+    jump.setValue(0);
+    lean.setValue(0);
+    const run = z
+      ? Animated.sequence([...(paid ? [go(lean, 1, 650)] : []), go(s, 1, 620)])
+      : Animated.parallel([go(s, 0, 420), go(jump, 1, 620)]);
+    run.start();
+    return () => {
+      run.stop();
+      s.setValue(z ? 1 : 0);
+    };
+  }, [z, paid, s, jump, lean]);
+  useEffect(() => {
+    if (!big || !z || reduced()) return;
+    const half = (toValue: number) =>
+      Animated.timing(breath, {
+        toValue,
+        duration: 1900,
+        easing: Easing.inOut(Easing.sin),
+        useNativeDriver: true,
+      });
+    const loop = Animated.loop(Animated.sequence([half(1), half(0)]));
+    loop.start();
+    return () => loop.stop();
+  }, [big, z, breath]);
+  const on = (v: Animated.Value, inputRange: number[], outputRange: number[]) =>
+    v.interpolate({ inputRange, outputRange, extrapolate: 'clamp' });
+  return (
+    <Animated.View
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        width: W * k,
+        height: H * k,
+        transform: [
+          { translateX: on(lean, [0, 0.45, 1], [0, 9, 0]) },
+          { translateY: on(jump, [0, 0.35, 0.7, 1], [0, -9, 0, 0]) },
+          { rotate: lean.interpolate({ inputRange: [0, 0.45, 1], outputRange: ['0deg', '5deg', '0deg'] }) },
+          { scaleX: on(jump, [0, 0.12, 0.35, 0.7, 1], [1, 1.04, 0.97, 1.03, 1]) },
+          { scaleY: on(jump, [0, 0.12, 0.35, 0.7, 1], [1, 0.9, 1.05, 0.95, 1]) },
+        ],
+      }}
+    >
+      <Animated.View
+        style={{
+          backgroundColor: C.ink,
+          borderRadius: R * k,
+          transform: [{ translateY: on(breath, [0, 1], [0, -0.9 * k]) }],
+        }}
+      >
+        <Animated.View style={{ transform: [{ translateY: on(s, [0.25, 1], [0, -5 * k]) }] }}>
+          <Eyes
+            k={k}
+            shut={on(s, [0.3, 0.42], [0, 1])}
+            open={on(s, [0, 0.35], [1, 0])}
+            look={on(s, [0, 1], [0, 0])}
+          />
+        </Animated.View>
+      </Animated.View>
+      <Animated.View
+        style={{
+          position: 'absolute',
+          left: -3 * k,
+          right: -3 * k,
+          top: (H / 2 + 3.6) * k,
+          height: 19 * k,
+          opacity: on(s, [0.25, 0.4], [0, 1]),
+          transform: [{ translateY: on(s, [0.25, 1], [20 * k, 0]) }],
+        }}
+      >
+        <View
+          style={{
+            flex: 1,
+            marginTop: 2 * k,
+            paddingTop: 2.6 * k,
+            borderBottomLeftRadius: 6 * k,
+            borderBottomRightRadius: 6 * k,
+            backgroundColor: C.ac,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {big && (
+            <Txt w={600} s={9 * k} c={C.onAc} maxFontSizeMultiplier={1}>
+              {date}
+            </Txt>
+          )}
+        </View>
+        <View
+          style={{
+            position: 'absolute',
+            left: -k,
+            right: -k,
+            top: 0,
+            height: 4.6 * k,
+            borderRadius: 2.3 * k,
+            backgroundColor: C.or,
+          }}
+        />
+      </Animated.View>
+    </Animated.View>
+  );
+}
 
 export const Logo = () => (
   <View
