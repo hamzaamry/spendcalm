@@ -20,6 +20,7 @@ import { isMe, useAway } from '../system/lock';
 import { Icon, Line, Num, Tap, Txt, useFmt } from './kit';
 import { cardSub } from './money';
 import { EASE, ms } from './motion';
+import { isPluxee, Pluxee, PLUXEE, PluxeeFront, PluxeeNumber, pluxeeNumber } from './Pluxee';
 import { C, CARDS } from './theme';
 
 const STEP = 50;
@@ -93,6 +94,7 @@ function One({
   const turn = useAnimatedValue(0);
   const sub = cardSub(m, c, T, F);
   const known = useKnown(c.id);
+  const plx = isPluxee(c.name);
   const [d, setD] = useState<Details>();
   const [back, setBack] = useState(false);
   useEffect(() => {
@@ -160,54 +162,60 @@ function One({
           accessibilityLabel={`${c.name}, ${T(m.cFree(c))}`}
           accessibilityHint={front ? 'Opens this card' : 'Brings this card to the front'}
         >
-          <Plastic col={c.col} type={c.type} style={{ height: H }}>
-            <Line style={{ height: 30, marginTop: 10, marginHorizontal: PAD }}>
-              <Txt
-                w={700}
-                s={19}
-                c="#fff"
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.15}
-                style={{ letterSpacing: -0.4, flexShrink: 1 }}
-              >
-                {c.name}
-              </Txt>
-              {front ? (
-                c.type !== 'save' && <Waves />
-              ) : (
-                <Txt w={600} s={16.5} c="#fff" maxFontSizeMultiplier={1.15}>
-                  {T(m.cFree(c))}
+          {plx ? (
+            <Pluxee H={H} cross={front}>
+              <PluxeeFront H={H} v={m.cFree(c)} sub={sub} front={front} />
+            </Pluxee>
+          ) : (
+            <Plastic col={c.col} type={c.type} style={{ height: H }}>
+              <Line style={{ height: 30, marginTop: 10, marginHorizontal: PAD }}>
+                <Txt
+                  w={700}
+                  s={19}
+                  c="#fff"
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.15}
+                  style={{ letterSpacing: -0.4, flexShrink: 1 }}
+                >
+                  {c.name}
                 </Txt>
-              )}
-            </Line>
-            {front && c.type !== 'save' && (
-              <View style={{ position: 'absolute', left: PAD, top: H * 0.24 }}>
-                <Gold />
-              </View>
-            )}
-            {front && (
-              <Line
-                style={{ position: 'absolute', left: PAD, right: PAD, bottom: 15, alignItems: 'flex-end' }}
-              >
-                <View style={{ flexShrink: 1 }}>
-                  <Txt s={12.5} c={SOFT} maxFontSizeMultiplier={1.15}>
-                    {{ normal: 'Free to use', food: 'For food', save: 'Saved' }[c.type]}
+                {front ? (
+                  c.type !== 'save' && <Waves />
+                ) : (
+                  <Txt w={600} s={16.5} c="#fff" maxFontSizeMultiplier={1.15}>
+                    {T(m.cFree(c))}
                   </Txt>
-                  <Num v={m.cFree(c)} s={known ? 29 : 36} c="#fff" unit={SOFT} />
-                  <Txt
-                    s={12.5}
-                    c={SOFT}
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.15}
-                    style={{ minHeight: 16 }}
-                  >
-                    {sub}
-                  </Txt>
-                </View>
-                {!!known && <Brand net={known.net} />}
+                )}
               </Line>
-            )}
-          </Plastic>
+              {front && c.type !== 'save' && (
+                <View style={{ position: 'absolute', left: PAD, top: H * 0.24 }}>
+                  <Gold />
+                </View>
+              )}
+              {front && (
+                <Line
+                  style={{ position: 'absolute', left: PAD, right: PAD, bottom: 15, alignItems: 'flex-end' }}
+                >
+                  <View style={{ flexShrink: 1 }}>
+                    <Txt s={12.5} c={SOFT} maxFontSizeMultiplier={1.15}>
+                      {{ normal: 'Free to use', food: 'For food', save: 'Saved' }[c.type]}
+                    </Txt>
+                    <Num v={m.cFree(c)} s={known ? 29 : 36} c="#fff" unit={SOFT} />
+                    <Txt
+                      s={12.5}
+                      c={SOFT}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.15}
+                      style={{ minHeight: 16 }}
+                    >
+                      {sub}
+                    </Txt>
+                  </View>
+                  {!!known && <Brand net={known.net} />}
+                </Line>
+              )}
+            </Plastic>
+          )}
         </Tap>
         {/* beside the card's own button, not inside it: a screen reader must reach both */}
         {front && !!known && c.type !== 'save' && (
@@ -224,17 +232,30 @@ function One({
               flexDirection: 'row',
               alignItems: 'center',
               gap: 14,
+              ...(plx && pluxeeNumber(H)),
             }}
           >
-            {[0, 1, 2].map((i) => (
-              <Txt key={i} s={9.5} c="#fff" maxFontSizeMultiplier={1} style={{ letterSpacing: 2.6 }}>
-                ●●●●
-              </Txt>
-            ))}
-            <Txt w={600} s={19} c="#fff" maxFontSizeMultiplier={1.1} style={[PRINT, { letterSpacing: 1.6 }]}>
-              {known.last}
-            </Txt>
-            <Icon name="eye" size={18} c={SOFT} />
+            {plx ? (
+              <PluxeeNumber H={H} last={known.last} />
+            ) : (
+              <>
+                {[0, 1, 2].map((i) => (
+                  <Txt key={i} s={9.5} c="#fff" maxFontSizeMultiplier={1} style={{ letterSpacing: 2.6 }}>
+                    ●●●●
+                  </Txt>
+                ))}
+                <Txt
+                  w={600}
+                  s={19}
+                  c="#fff"
+                  maxFontSizeMultiplier={1.1}
+                  style={[PRINT, { letterSpacing: 1.6 }]}
+                >
+                  {known.last}
+                </Txt>
+                <Icon name="eye" size={18} c={SOFT} />
+              </>
+            )}
           </Tap>
         )}
       </Animated.View>
@@ -305,31 +326,39 @@ function Back({
   usePreventScreenCapture('card');
   useAway(hide);
   useFocusEffect(useCallback(() => hide, [hide])); // another page: turned back
-  return (
-    <Plastic col={c.col} type={c.type} style={{ height: H }}>
-      <View style={{ height: H * 0.18, marginTop: H * 0.08, backgroundColor: '#17161a' }} />
+  const plx = isPluxee(c.name);
+  const k = plx ? PLX : PLASTIC;
+  const face = (
+    <>
+      <View style={{ height: H * 0.18, marginTop: H * 0.08, backgroundColor: k.stripe }} />
       <View style={{ flexDirection: 'row', height: 36, marginTop: H * 0.055, marginHorizontal: PAD }}>
         <View
           style={{
             flex: 1,
-            backgroundColor: '#d9d4c9',
+            backgroundColor: k.paper,
             borderTopLeftRadius: 3,
             borderBottomLeftRadius: 3,
             overflow: 'hidden',
           }}
         >
           <Svg width="100%" height="100%" viewBox="0 0 200 36" preserveAspectRatio="none">
-            <Path d={Array.from({ length: 9 }, (_, i) => `M0 ${2 + i * 4}H200`).join('')} stroke="#c3bcad" />
+            <Path d={Array.from({ length: 9 }, (_, i) => `M0 ${2 + i * 4}H200`).join('')} stroke={k.rule} />
           </Svg>
         </View>
         {d.cvc ? (
           <Copyable
             name="Security code"
             value={d.cvc}
-            ink="#4a4850"
+            ink={plx ? PLUXEE.ink : '#4a4850'}
             style={{ backgroundColor: '#fff', paddingHorizontal: 13 }}
           >
-            <Txt w={700} s={17} c={C.dark} maxFontSizeMultiplier={1.1} style={{ letterSpacing: 1.5 }}>
+            <Txt
+              w={plx ? 'pluxee' : 700}
+              s={plx ? 15 : 17}
+              c={k.stripe}
+              maxFontSizeMultiplier={1.1}
+              style={{ letterSpacing: 1.5 }}
+            >
               {d.cvc}
             </Txt>
           </Copyable>
@@ -341,27 +370,39 @@ function Back({
         name="Card number"
         value={d.num}
         spoken={groups(d.num)}
+        ink={k.ink}
         style={{ height: 44, marginTop: H * 0.035, marginHorizontal: PAD }}
       >
         <Txt
-          w={600}
-          s={22}
-          c="#fff"
+          w={k.w}
+          s={plx ? 19 : 22}
+          c={k.ink}
           numberOfLines={1}
           adjustsFontSizeToFit
           maxFontSizeMultiplier={1.1}
-          style={[PRINT, { flexShrink: 1, letterSpacing: 1.2 }]}
+          style={[k.print, { flexShrink: 1, letterSpacing: plx ? 0.2 : 1.2 }]}
         >
           {groups(d.num)}
         </Txt>
       </Copyable>
       <Line style={{ position: 'absolute', left: PAD, right: PAD, bottom: 9, height: 44 }}>
         {d.exp ? (
-          <Copyable name="Expiry date" value={d.exp} style={{ height: 44 }}>
-            <Txt s={11.5} c={SOFT} maxFontSizeMultiplier={1.1}>
+          <Copyable name="Expiry date" value={d.exp} ink={k.ink} style={{ height: 44 }}>
+            <Txt
+              w={plx ? 'pluxeeText' : 400}
+              s={11.5}
+              c={plx ? PLUXEE.ink : SOFT}
+              maxFontSizeMultiplier={1.1}
+            >
               Valid until
             </Txt>
-            <Txt w={600} s={17} c="#fff" maxFontSizeMultiplier={1.1} style={[PRINT, { letterSpacing: 0.8 }]}>
+            <Txt
+              w={k.w}
+              s={plx ? 15 : 17}
+              c={k.ink}
+              maxFontSizeMultiplier={1.1}
+              style={[k.print, { letterSpacing: plx ? 0 : 0.8 }]}
+            >
               {d.exp}
             </Txt>
           </Copyable>
@@ -375,15 +416,22 @@ function Back({
             height: 32,
             borderRadius: 99,
             paddingHorizontal: 15,
-            backgroundColor: 'rgba(0,0,0,0.28)',
+            backgroundColor: plx ? PLUXEE.ink : 'rgba(0,0,0,0.28)',
             justifyContent: 'center',
           }}
         >
-          <Txt w={600} s={14} c="#fff" maxFontSizeMultiplier={1.1}>
+          <Txt w={k.w} s={plx ? 13 : 14} c="#fff" maxFontSizeMultiplier={1.1}>
             Hide
           </Txt>
         </Tap>
       </Line>
+    </>
+  );
+  return plx ? (
+    <Pluxee H={H}>{face}</Pluxee>
+  ) : (
+    <Plastic col={c.col} type={c.type} style={{ height: H }}>
+      {face}
     </Plastic>
   );
 }
@@ -395,6 +443,23 @@ const PRINT = {
   textShadowColor: 'rgba(0,0,0,0.35)',
   textShadowOffset: { width: 0, height: 1 },
   textShadowRadius: 1,
+} as const;
+/** The colours and letters of the back. */
+const PLASTIC = {
+  w: 600,
+  ink: '#fff',
+  stripe: C.dark,
+  paper: '#d9d4c9',
+  rule: '#c3bcad',
+  print: PRINT,
+} as const;
+const PLX = {
+  w: 'pluxee',
+  ink: PLUXEE.ink,
+  stripe: PLUXEE.ink,
+  paper: PLUXEE.paper,
+  rule: PLUXEE.rule,
+  print: undefined,
 } as const;
 const SHAPE = {
   normal: 'M0 118C70 60 150 170 256 74V161H0Z M0 146C90 96 170 186 256 118V161H0Z',
