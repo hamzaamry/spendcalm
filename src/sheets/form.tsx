@@ -1,5 +1,5 @@
-import { useMemo, type ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Keyboard, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Say, type Key, type Money, type Move } from '../engine/core';
 import { formatTND, parseAmount } from '../engine/money';
@@ -31,9 +31,24 @@ export const soft = (t: string | undefined) => {
   }
 };
 
+/** Typing on a short screen: the keyboard leaves so little room that the amount needs all of it. */
+function useTight() {
+  const short = useWindowDimensions().height < 700;
+  const [typing, setTyping] = useState(() => Keyboard.isVisible());
+  useEffect(() => {
+    const subs = [
+      Keyboard.addListener('keyboardDidShow', () => setTyping(true)),
+      Keyboard.addListener('keyboardDidHide', () => setTyping(false)),
+    ];
+    return () => subs.forEach((x) => x.remove());
+  }, []);
+  return short && typing;
+}
+
 /** The inside of a sheet: scrolling content, then the preview and the buttons that always stay in reach. */
 export function Body({ children, foot }: { children: ReactNode; foot?: ReactNode }) {
-  const low = useSafeAreaInsets().bottom;
+  const bottom = useSafeAreaInsets().bottom;
+  const low = useTight() ? 0 : bottom; // the keyboard covers it
   return (
     <>
       <ScrollView
@@ -71,6 +86,7 @@ export function Save({
 }) {
   const { act } = useStore();
   const ui = useUi();
+  const tight = useTight();
   const run = async (fn: Extra['go']) => {
     if (await act(fn)) ui.close();
   };
@@ -81,7 +97,7 @@ export function Save({
       {extra.map((x) => (
         <Quiet key={x.label} label={x.label} red={x.red} onPress={() => run(x.go)} />
       ))}
-      <Quiet label="Cancel" onPress={ui.close} />
+      {!tight && <Quiet label="Cancel" onPress={ui.close} />}
     </>
   );
 }

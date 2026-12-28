@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 import type { Card, Job, Money, PaydayForm } from '../engine/core';
 import { Say } from '../engine/core';
 import { parseBalance, toInput } from '../engine/money';
 import { daysBetween, monthsBetween } from '../engine/period';
+import type { ISODate } from '../engine/types';
 import { tnd, useMoney } from '../state/Store';
-import { nth, plural, short, WD } from '../ui/date';
-import { Amount, Chip, Chips, Field, H, Label, Line, Mute, Row, Tap, Txt } from '../ui/kit';
+import { monthYear, nth, plural, short, WD } from '../ui/date';
+import { Amount, Chip, Chips, Field, H, Label, Line, Mute, PriceInput, Row, Tap, Txt } from '../ui/kit';
 import { C, CARD_NAMES, CARDS, FONT } from '../ui/theme';
 import { Body, change, freeChange, Save, soft, typed, useTry } from './form';
 import { Gone } from './pay';
@@ -199,13 +200,16 @@ export function JobForm({ arg }: { arg?: string }) {
   );
 }
 
-export function GoalForm({ arg }: { arg?: string }) {
+/** `arg`: a goal to edit, or what to start a new one with. */
+export function GoalForm({ arg }: { arg?: string | { amt: string; mon: number } }) {
   const m = useMoney();
-  const g = arg ? m.goal(arg) : undefined;
+  const id = typeof arg === 'string' ? arg : undefined;
+  const start = typeof arg === 'object' ? arg : undefined;
+  const g = id ? m.goal(id) : undefined;
   const [f, setF] = useState({
     name: g?.name ?? '',
-    amt: toInput(g?.target),
-    mon: g?.by ? String(Math.max(1, monthsBetween(m.s.date, g.by))) : '',
+    amt: start?.amt ?? toInput(g?.target),
+    mon: g?.by ? String(Math.max(1, monthsBetween(m.s.date, g.by))) : String(start?.mon ?? ''),
   });
   const set = (x: Partial<typeof f>) => setF((y) => ({ ...y, ...x }));
   const go = (n: Money) =>
@@ -215,7 +219,7 @@ export function GoalForm({ arg }: { arg?: string }) {
     (x) => x.saveGoal({ id: g?.id, name: f.name.trim() || 'x', amt: typed(f.amt), mon: Number(f.mon) || 0 }),
     f,
   );
-  if (arg && !g) return <Gone />;
+  if (id && !g) return <Gone />;
   const now = n && (g ? n.goal(g.id)! : n.s.goals[n.s.goals.length - 1]);
   return (
     <Body
@@ -415,7 +419,6 @@ function Stepper({
   onType: (text: string) => void;
   onAdd: (by: number) => void;
 }) {
-  const [focused, setFocused] = useState(false);
   return (
     <Row
       title={title}
@@ -423,19 +426,10 @@ function Stepper({
       right={
         <Line style={{ gap: 4 }}>
           <StepButton sign="−" label={`Less, ${title}`} onPress={() => onAdd(-STEP)} />
-          <TextInput
+          <PriceInput
             accessibilityLabel={`${title}, in TND`}
             value={value}
             onChangeText={onType}
-            keyboardType="decimal-pad"
-            placeholder="0"
-            placeholderTextColor={C.dim}
-            // Android selects the text once more at the next layout, which comes after the first digit:
-            // typing 215 gave 15. Turning it off once focused leaves only the first selection.
-            selectTextOnFocus={!focused}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            selectionColor={C.ac}
             maxFontSizeMultiplier={1.3}
             style={{
               color: C.ink,
@@ -504,7 +498,9 @@ export function Payday() {
         <Stepper
           key={g.id}
           title={g.name}
-          sub={g.by ? 'to be ready on time' : 'savings'}
+          sub={
+            m.late(g) ? `planned for ${monthYear(g.by as ISODate)}` : g.by ? 'to be ready on time' : 'savings'
+          }
           {...stepper(g.id)}
         />
       ))}

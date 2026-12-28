@@ -106,7 +106,7 @@ export function Pie({
           );
         })}
       </Svg>
-      <View pointerEvents="none" style={{ alignItems: 'center', width: 124 }}>
+      <View pointerEvents="none" style={{ alignItems: 'center', width: 134 }}>
         <Mute numberOfLines={2} maxFontSizeMultiplier={1.1} style={{ textAlign: 'center' }}>
           {one ? one.name : 'Spent'}
         </Mute>

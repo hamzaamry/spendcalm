@@ -4,12 +4,14 @@ import { Check, NewDebt, Pay, Receive, Settle, Transfer } from './pay';
 import { BasketForm, CardForm, GoalForm, JobForm, Payday, SalaryForm } from './plan';
 import { Update } from './update';
 import { Cats, CardView, GoalView, How, Order, Restore, TxView } from './view';
+import { WhatIf } from './whatif';
 
 /** `read`: only shows things, so hidden amounts stay hidden there. */
 export const SHEETS: Sheets = {
   pay: { C: Pay },
   in: { C: Receive },
   move: { C: Transfer },
+  what: { C: WhatIf },
   settle: { C: Settle },
   debt: { C: NewDebt },
   check: { C: Check },

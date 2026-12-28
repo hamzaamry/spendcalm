@@ -17,9 +17,18 @@ import {
   ChartNoAxesColumn,
   Wallet,
 } from 'lucide-react-native';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from 'react';
 import {
   Animated,
+  Keyboard,
   Pressable,
   StyleSheet,
   Text,
@@ -133,11 +142,18 @@ export function Num({
           })}
         </View>
       ) : (
-        <Txt w={w} s={size} c={c} style={st} numberOfLines={1} adjustsFontSizeToFit>
+        <Txt
+          w={w}
+          s={size}
+          c={c}
+          style={[st, { flexShrink: 1, textAlign: 'right' }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+        >
           {text}
         </Txt>
       )}
-      <Txt w={600} s={s * u} c={unit} style={{ marginLeft: 3 }}>
+      <Txt w={600} s={s * u} c={unit} maxFontSizeMultiplier={s > 24 ? 1.15 : 1.3} style={{ marginLeft: 3 }}>
         TND
       </Txt>
     </View>
@@ -366,7 +382,13 @@ export function Row({
         {!!sub && <Mute>{sub}</Mute>}
       </View>
       {typeof right === 'string' ? (
-        <Txt w={600} c={rc} style={{ textAlign: 'right' }}>
+        <Txt
+          w={600}
+          c={rc}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          style={{ textAlign: 'right', maxWidth: '40%' }}
+        >
           {right}
         </Txt>
       ) : (
@@ -414,7 +436,50 @@ export function Bar({
   );
 }
 const ACircle = Animated.createAnimatedComponent(Circle);
-const LEN = 2 * Math.PI * 45;
+/** A round track, filled from the top as far as `v` (0 to 1) says. */
+export function Arc({
+  v,
+  size,
+  r,
+  width,
+  c,
+  bg,
+  on,
+}: {
+  v: Animated.Value;
+  size: number;
+  r: number;
+  width: number;
+  c: string | Animated.AnimatedInterpolation<string>;
+  bg: string;
+  on: boolean; // false = only the track: a round end would still show a dot at 0
+}) {
+  const length = 2 * Math.PI * r;
+  const circle = { cx: size / 2, cy: size / 2, r, strokeWidth: width, fill: 'none' };
+  return (
+    <Svg
+      width={size}
+      height={size}
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}
+    >
+      <Circle {...circle} stroke={bg} />
+      {on && (
+        <ACircle
+          {...circle}
+          stroke={c}
+          strokeLinecap="round"
+          strokeDasharray={[length, length]}
+          strokeDashoffset={v.interpolate({
+            inputRange: [0, 1],
+            outputRange: [length, 0],
+            extrapolate: 'clamp',
+          })}
+        />
+      )}
+    </Svg>
+  );
+}
 export function Ring({
   p,
   size,
@@ -430,27 +495,7 @@ export function Ring({
   const v = useTween(to, { ms: 600, delay: 100 });
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg
-        viewBox="0 0 100 100"
-        width={size}
-        height={size}
-        style={[StyleSheet.absoluteFill, { transform: [{ rotate: '-90deg' }] }]}
-      >
-        <Circle cx={50} cy={50} r={45} stroke={C.ring} strokeWidth={9} fill="none" />
-        {to > 0 && (
-          <ACircle
-            cx={50}
-            cy={50}
-            r={45}
-            stroke={c}
-            strokeWidth={9}
-            strokeLinecap="round"
-            fill="none"
-            strokeDasharray={[LEN, LEN]}
-            strokeDashoffset={v.interpolate({ inputRange: [0, 1], outputRange: [LEN, 0] })}
-          />
-        )}
-      </Svg>
+      <Arc v={v} size={size} r={size * 0.45} width={size * 0.09} c={c} bg={C.ring} on={to > 0} />
       {children}
     </View>
   );
@@ -517,7 +562,15 @@ export function Seg<V extends string>({
               paddingHorizontal: 4,
             }}
           >
-            <Txt w={600} s={14} c={v === value ? C.ink : C.mu} numberOfLines={1} maxFontSizeMultiplier={1.25}>
+            <Txt
+              w={600}
+              s={14}
+              c={v === value ? C.ink : C.mu}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+              maxFontSizeMultiplier={1.25}
+            >
               {l}
             </Txt>
           </Pressable>
@@ -605,6 +658,33 @@ export const Amount = ({ label = 'Amount in TND', ...p }: TextInputProps & { lab
     />
   </View>
 );
+/** A small amount inside a row or a drawing: tapping it selects what is there. */
+export function PriceInput(p: TextInputProps) {
+  const [focused, setFocused] = useState(false);
+  const ref = useRef<ComponentRef<typeof TextInput>>(null);
+  // without its keyboard it is done: tapping it again selects the amount again
+  useEffect(() => {
+    if (!focused) return;
+    const hidden = Keyboard.addListener('keyboardDidHide', () => ref.current?.blur());
+    return () => hidden.remove();
+  }, [focused]);
+  return (
+    <TextInput
+      ref={ref}
+      keyboardType="decimal-pad"
+      placeholder="0"
+      placeholderTextColor={C.dim}
+      selectionColor={C.ac}
+      cursorColor={C.ac}
+      {...p}
+      // Android selects the text once more at the next layout, which comes after the first digit:
+      // typing 215 gave 15. Turning it off once focused leaves only the first selection.
+      selectTextOnFocus={!focused}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    />
+  );
+}
 export function Switch({ on }: { on: boolean }) {
   const v = useAnimatedValue(on ? 1 : 0);
   useEffect(() => {

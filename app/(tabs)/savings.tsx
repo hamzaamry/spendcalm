@@ -56,9 +56,9 @@ function GoalPanel({ g, c }: { g: Goal; c: string }) {
         <Mute>
           {g.saved >= g.target
             ? 'Goal reached'
-            : g.by
+            : g.by && !m.late(g)
               ? `${T(m.per(g))} a month until ${monthYear(g.by)}`
-              : `${T(g.target - g.saved)} to go`}
+              : `${T(g.target - g.saved)} to go${g.by ? `, planned for ${monthYear(g.by)}` : ''}`}
         </Mute>
       </View>
     </Tap>
@@ -97,7 +97,7 @@ export default function Savings() {
         <View style={{ alignItems: 'center', paddingTop: 26, paddingBottom: 6 }}>
           <Mute>In savings</Mute>
           <View style={{ marginTop: 4, marginBottom: 18 }}>
-            <Num v={m.sav()} s={60} />
+            <Num v={m.sav()} s={Math.min(60, 540 / T(m.sav()).length)} />
           </View>
           {parts.length > 0 && (
             <View

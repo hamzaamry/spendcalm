@@ -9,6 +9,7 @@ A calm budgeting app for Android that answers one question: **how much can I spe
 ## What it does
 
 - **Safe to spend today:** one number on the home screen. Automatic payments, savings and baskets are taken out first; what's left is spread over the days until the next salary.
+- **What if I buy it?** Turn the ring to a price and see what each day until payday would look like, and a better idea when buying now would hurt: wait for the salary, use savings, or save up. Nothing is saved.
 - **Month = salary to salary:** a month runs from your payday to the day before the next one, not the calendar month. On payday, one sheet splits the salary between goals, baskets and free money.
 - **Cards:** normal cards, a food-only card and savings. Every payment says where it was paid from, and a food card counts towards your baskets.
 - **Baskets:** optional monthly limits for things like groceries or going out. Nothing is created for you.

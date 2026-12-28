@@ -33,6 +33,7 @@ export type SheetName =
   | 'pay'
   | 'in'
   | 'move'
+  | 'what'
   | 'settle'
   | 'debt'
   | 'check'

@@ -3,7 +3,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { sum, weekday } from '../../src/engine/core';
 import { inMonth } from '../../src/engine/period';
-import type { Millimes } from '../../src/engine/types';
+import { formatTND } from '../../src/engine/money';
+import type { ISODate, Millimes } from '../../src/engine/types';
 import { useMoney } from '../../src/state/Store';
 import { follow, forecast, aboutMe, lastWeek, monthView, slices, span, REST } from '../../src/engine/stats';
 import { dayName, long, month, monthYear, plural, short, WD, WEEK } from '../../src/ui/date';
@@ -80,19 +81,20 @@ function DayByDay({ view, day, onDay }: { view: MonthView; day: string; onDay: (
 function useMonth(): Page {
   const m = useMoney();
   const { T } = useFmt();
-  const [off, setOff] = useState(0);
+  const [picked, setPicked] = useState(0);
   const [noAuto, setNoAuto] = useState(false);
   const [slice, setSlice] = useState('');
   const [day, setDay] = useState('');
   const { v, xs } = useMemo(() => {
-    const view = monthView(m, off, noAuto);
+    const view = monthView(m, picked, noAuto);
     return { v: view, xs: slices(m, view.xs) };
-  }, [m, off, noAuto]);
+  }, [m, picked, noAuto]);
+  const { off } = v;
   const now = off === 0;
   const move = (by: number) => {
     setSlice('');
     setDay('');
-    setOff((o) => Math.min(0, o + by));
+    setPicked(Math.min(0, off + by));
   };
   const before = !!span(m, off - 1);
   const week = lastWeek(m);
@@ -339,15 +341,21 @@ function useOverTime(): Page {
             <Head title="When I'll get there" />
             {[...f.open]
               .sort((a, b) => (a.by || '9').localeCompare(b.by || '9'))
-              .map((g) => (
-                <Row
-                  key={g.id}
-                  title={g.name}
-                  sub={`${T(g.target - g.saved)} to go${g.by ? `, ${T(m.per(g))} a month` : ''}`}
-                  right={g.by ? monthYear(g.by) : 'No date'}
-                  onPress={() => ui.open('goalv', g.id)}
-                />
-              ))}
+              .map((g) => {
+                const late = m.late(g);
+                const plan = late
+                  ? `, planned for ${monthYear(g.by as ISODate)}`
+                  : `, ${T(m.per(g))} a month`;
+                return (
+                  <Row
+                    key={g.id}
+                    title={g.name}
+                    sub={`${T(g.target - g.saved)} to go${g.by ? plan : ''}`}
+                    right={late ? 'Late' : g.by ? monthYear(g.by) : 'No date'}
+                    onPress={() => ui.open('goalv', g.id)}
+                  />
+                );
+              })}
             {!f.open.length && (
               <Empty>
                 {m.s.goals.length ? 'Every goal is reached.' : 'No goals yet. Add one in Savings.'}
@@ -411,8 +419,8 @@ function useAboutMe(): Page {
       ),
       items: [],
     };
-  const p = (x: number) => `${Math.round(x * 100)}%`;
-  const lasts = a.months.toFixed(1).replace('.0', '');
+  const p = (x: number) => `${formatTND(Math.round(x * 100) * 1000)}%`;
+  const lasts = formatTND(Math.round(a.months * 10) * 100);
   const more = Math.round((a.average * 3 - m.sav()) / 1000) * 1000;
   const whole = (x: number) => T(Math.round(x / 1000) * 1000);
   return {
@@ -478,7 +486,7 @@ function useAboutMe(): Page {
                   a.owe
                     ? a.oweShare === null
                       ? 'to pay back'
-                      : `${T(a.owe)}, next to one salary`
+                      : `${whole(a.owe)}, next to one salary`
                     : 'nothing to pay back'
                 }
               />
