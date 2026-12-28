@@ -30,6 +30,7 @@ function nextMonth(m: Money) {
   const n = m.copy();
   if (!m.s.due) n.roll(addDays(m.s.end, 1));
   const plan = n.paydaySuggestion();
+  n.already(plan.sal);
   // food money that arrives before then: what the baskets don't need can't buy everything
   const baskets = sum(Object.values(plan.baskets), (x) => x);
   const food = Math.max(0, n.foodLeft() - m.foodLeft() - baskets);

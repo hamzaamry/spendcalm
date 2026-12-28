@@ -1,24 +1,16 @@
-import * as Haptics from 'expo-haptics';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import {
-  Animated,
-  Keyboard,
-  StyleSheet,
-  useAnimatedValue,
-  View,
-  type GestureResponderEvent,
-} from 'react-native';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Animated, useAnimatedValue, View } from 'react-native';
 import { Say } from '../engine/core';
-import { toInput } from '../engine/money';
 import { addDays } from '../engine/period';
 import type { ISODate, Millimes } from '../engine/types';
 import { dayAfter, outlook, whatIf, type Better, type Level, type Outlook } from '../engine/whatif';
 import { tnd, useMoney } from '../state/Store';
 import { long, monthIn } from '../ui/date';
+import { Dial } from '../ui/Dial';
 import { useUi } from '../ui/Host';
-import { Arc, Cta, Line, Mute, PriceInput, Txt } from '../ui/kit';
+import { Cta, Line, Mute, Txt } from '../ui/kit';
 import { EASE, ms, reduced, useTween } from '../ui/motion';
-import { C, FONT } from '../ui/theme';
+import { C } from '../ui/theme';
 import { Body, typed } from './form';
 import { Kinds } from './pay';
 
@@ -111,7 +103,17 @@ export function WhatIf({ arg }: { arg?: { amt?: string } }) {
       }
     >
       <Kinds value="what" amt={amt} />
-      <Dial o={o} price={price} amt={amt} setAmt={setAmt} tone={tone} />
+      <Dial
+        max={o.can}
+        value={price}
+        text={amt}
+        onChange={setAmt}
+        c={tone}
+        bg={C.s2}
+        label="Price in TND"
+        top="It costs"
+        under={price > o.can ? `over your ${tnd(o.can)}` : `of ${tnd(o.can)} free`}
+      />
       <View accessibilityLiveRegion="polite" style={{ minHeight: 76 }}>
         <Pop key={title}>
           <Txt w={600} s={23} c={col} style={{ letterSpacing: -0.6, textAlign: 'center' }}>
@@ -171,122 +173,6 @@ function useTone(to: number) {
   return v.interpolate({ inputRange: [0, 1, 2], outputRange: TONES });
 }
 type Tone = ReturnType<typeof useTone>;
-
-const SIZE = 226;
-const R = 96;
-const angle = (x: number, y: number) => Math.atan2(x - SIZE / 2, SIZE / 2 - y); // 0 at the top
-/** How far one step of the ring goes, in TND: about 80 steps around. */
-const stepFor = (can: Millimes) => [1, 5, 10, 20, 50].find((s) => can / 1000 / s <= 90) ?? 100;
-
-/** The whole ring is my free money: the price is the piece it takes. */
-function Dial({
-  o,
-  price,
-  amt,
-  setAmt,
-  tone,
-}: {
-  o: Outlook;
-  price: Millimes;
-  amt: string;
-  setAmt: (amt: string) => void;
-  tone: Tone;
-}) {
-  const share = o.can ? Math.min(1, price / o.can) : +(price > 0);
-  const v = useAnimatedValue(0);
-  const held = useRef<{ angle: number; share: number } | null>(null); // while a finger turns the ring
-  useEffect(() => {
-    if (held.current || reduced()) v.setValue(share);
-    else Animated.spring(v, { toValue: share, tension: 60, friction: 11, useNativeDriver: false }).start();
-  }, [share, v]);
-  const onRing = ({ nativeEvent: { locationX: x, locationY: y } }: GestureResponderEvent) => {
-    const far = Math.hypot(x - SIZE / 2, y - SIZE / 2);
-    return o.can > 0 && far > R - 26 && far < R + 30;
-  };
-  const turn = ({ nativeEvent: { locationX, locationY } }: GestureResponderEvent) => {
-    const h = held.current;
-    if (!h) return;
-    const to = angle(locationX, locationY);
-    let by = to - h.angle;
-    if (by > Math.PI) by -= 2 * Math.PI;
-    if (by < -Math.PI) by += 2 * Math.PI;
-    h.angle = to;
-    h.share = Math.max(0, Math.min(1, h.share + by / (2 * Math.PI)));
-    const step = stepFor(o.can) * 1000;
-    const next = toInput(Math.min(o.can, Math.round((h.share * o.can) / step) * step));
-    if (next === amt) return;
-    Haptics.selectionAsync().catch(() => {});
-    setAmt(next);
-  };
-  const drop = () => {
-    held.current = null;
-  };
-  const p = v.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' });
-  return (
-    <View
-      onStartShouldSetResponder={onRing}
-      onResponderTerminationRequest={() => false}
-      onResponderGrant={({ nativeEvent: { locationX, locationY } }) => {
-        Keyboard.dismiss();
-        held.current = { angle: angle(locationX, locationY), share };
-        return true; // keeps the sheet from scrolling while the ring turns
-      }}
-      onResponderMove={turn}
-      onResponderRelease={drop}
-      onResponderTerminate={drop}
-      style={{ width: SIZE, height: SIZE, alignSelf: 'center', marginTop: 16 }}
-    >
-      <Arc v={v} size={SIZE} r={R} width={14} c={tone} bg={C.s2} on={price > 0} />
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          {
-            alignItems: 'center',
-            transform: [{ rotate: p.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }],
-          },
-        ]}
-      >
-        <View
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: 15,
-            backgroundColor: C.ink,
-            top: SIZE / 2 - R - 15,
-          }}
-        />
-      </Animated.View>
-      <View
-        pointerEvents="box-none"
-        style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}
-      >
-        <Mute pointerEvents="none">It costs</Mute>
-        <PriceInput
-          accessibilityLabel="Price in TND"
-          value={amt}
-          onChangeText={setAmt}
-          placeholder="0"
-          maxLength={10}
-          maxFontSizeMultiplier={1.1}
-          style={{
-            width: 142,
-            padding: 0,
-            textAlign: 'center',
-            color: C.ink,
-            fontFamily: FONT[600],
-            fontSize: amt.length > 6 ? 30 : amt.length > 4 ? 38 : 50,
-            height: 62,
-            letterSpacing: -1.6,
-          }}
-        />
-        <Mute s={12.5} pointerEvents="none" maxFontSizeMultiplier={1.1}>
-          {price > o.can ? `over your ${tnd(o.can)}` : `of ${tnd(o.can)} free`}
-        </Mute>
-      </View>
-    </View>
-  );
-}
 
 const HIGH = 76;
 /** One bar for each day until payday. Under the dotted line is less than I usually spend. */

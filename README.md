@@ -15,6 +15,7 @@ A calm budgeting app for Android that answers one question: **how much can I spe
 - **Baskets:** optional monthly limits for things like groceries or going out. Nothing is created for you.
 - **Automatic top-ups:** a salary, meal vouchers, any money that arrives by itself. Pick the card and the day. It counts from the day it arrives.
 - **Automatic payments:** rent, a subscription, transport on workdays. They leave by themselves on their day. For bills that come every few months, save a part each month, up to a limit.
+- **Start any day:** already paid something this month? Tap its card and it sleeps until the next one, without touching your money. A basket is half spent? Turn its ring to what's left. Payments from before you added a card only go in the history.
 - **Goals and debts:** what to save each month to be ready on time, what you owe and what you are owed.
 - **Stats:** where the month went, day by day, what changed, months compared, when you'll reach your goals, and your own habits.
 - **Small things:** pay again in one tap, compare the app with your bank, hide amounts, hold a section to move it.

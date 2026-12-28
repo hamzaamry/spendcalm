@@ -19,7 +19,9 @@ export default function Payments() {
   const days = useMemo(() => {
     const out: { d: string; xs: Tx[] }[] = [];
     for (const t of m.s.tx) {
-      if ((card && !t.mv.some((x) => x[0] === `c:${card}`)) || (cat && t.w !== cat)) continue;
+      // one that was already in the balance I typed didn't move the card, but still belongs to it
+      const on = !card || t.src === `c:${card}` || t.mv.some((x) => x[0] === `c:${card}`);
+      if (!on || (cat && t.w !== cat)) continue;
       if (out[out.length - 1]?.d === t.d) out[out.length - 1].xs.push(t);
       else out.push({ d: t.d, xs: [t] });
     }

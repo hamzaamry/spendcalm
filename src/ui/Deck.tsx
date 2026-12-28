@@ -168,12 +168,12 @@ function One({
       >
         <Tap
           onPress={onPress}
-          accessibilityLabel={`${c.name}, ${T(m.cFree(c))}`}
+          accessibilityLabel={[`${c.name}, ${T(m.cBal(c))}`, sub].filter(Boolean).join(', ')}
           accessibilityHint={front ? 'Opens this card' : 'Brings this card to the front'}
         >
           {plx ? (
             <Pluxee H={H} cross={front}>
-              <PluxeeFront H={H} v={m.cFree(c)} sub={sub} front={front} />
+              <PluxeeFront H={H} v={m.cBal(c)} sub={sub} front={front} />
             </Pluxee>
           ) : (
             <Plastic col={c.col} type={c.type} style={{ height: H }}>
@@ -192,7 +192,7 @@ function One({
                   c.type !== 'save' && <Waves />
                 ) : (
                   <Txt w={600} s={16.5} c="#fff" maxFontSizeMultiplier={1.15}>
-                    {T(m.cFree(c))}
+                    {T(m.cBal(c))}
                   </Txt>
                 )}
               </Line>
@@ -207,9 +207,9 @@ function One({
                 >
                   <View style={{ flexShrink: 1 }}>
                     <Txt s={12.5} c={SOFT} maxFontSizeMultiplier={1.15}>
-                      {{ normal: 'Free to use', food: 'For food', save: 'Saved' }[c.type]}
+                      {{ normal: 'On the card', food: 'For food', save: 'Saved' }[c.type]}
                     </Txt>
-                    <Num v={m.cFree(c)} s={known ? 29 : 36} c="#fff" unit={SOFT} />
+                    <Num v={m.cBal(c)} s={known ? 29 : 36} c="#fff" unit={SOFT} />
                     <Txt
                       s={12.5}
                       c={SOFT}
