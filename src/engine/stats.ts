@@ -212,7 +212,7 @@ export function aboutMe(m: Money) {
   const average = f.full.length ? f.spent / f.full.length : 0;
   const s = m.s;
   const fixed = sum(
-    s.jobs.filter((j) => j.kind !== 'basket'),
+    s.jobs.filter((j) => j.kind === 'out' || j.kind === 'pot'),
     (j) => (j.kind === 'pot' || j.freq !== 'week' ? j.amt : j.amt * (j.days?.length ?? 0) * 4.33),
   );
   const first = px[px.length - 1].d;

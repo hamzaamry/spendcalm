@@ -588,17 +588,19 @@ export function Seg<V extends string>({
 }
 
 // ---------- form pieces
-export type Option = [value: string, label: string, sub?: string];
+export type Option = [value: string, label: string, sub?: string, dot?: string];
 export const Chip = ({
   on,
   label,
   sub,
+  dot,
   onPress,
   tight,
 }: {
   on?: boolean;
   label: string;
   sub?: string;
+  dot?: string; // a card's colour
   onPress: () => unknown;
   tight?: boolean;
 }) => (
@@ -607,9 +609,12 @@ export const Chip = ({
     accessibilityState={{ selected: !!on }}
     style={[st.chip, tight && { paddingHorizontal: 11 }, { backgroundColor: on ? C.ink : C.s2 }]}
   >
-    <Txt w={on ? 600 : 500} s={14} c={on ? C.dark : C.ink}>
-      {label}
-    </Txt>
+    <Line style={{ justifyContent: 'flex-start', gap: 0 }}>
+      {!!dot && <Dot c={dot} />}
+      <Txt w={on ? 600 : 500} s={14} c={on ? C.dark : C.ink} style={{ flexShrink: 1 }}>
+        {label}
+      </Txt>
+    </Line>
     {!!sub && (
       <Txt w={500} s={12.5} c={on ? '#4a4850' : C.mu}>
         {sub}
@@ -627,8 +632,8 @@ export const Chips = ({
   onChange: (v: string) => void;
 }) => (
   <View style={st.wrap}>
-    {options.map(([v, l, s]) => (
-      <Chip key={v} on={v === value} label={l} sub={s} onPress={() => onChange(v)} />
+    {options.map(([v, l, s, dot]) => (
+      <Chip key={v} on={v === value} label={l} sub={s} dot={dot} onPress={() => onChange(v)} />
     ))}
   </View>
 );

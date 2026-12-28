@@ -6,9 +6,9 @@ import { failed } from '../src/system/details';
 import { isMe, unlock } from '../src/system/lock';
 import { askPermission } from '../src/system/notifications';
 import { checkForUpdate, installedVersion, useUpdate } from '../src/system/updates';
-import { nth, short } from '../src/ui/date';
+import { short } from '../src/ui/date';
 import { useUi } from '../src/ui/Host';
-import { Dot, Head, Icon, Line, Mute, Panel, Round, Row, Switch, Tap, Txt, useFmt } from '../src/ui/kit';
+import { Dot, Head, Icon, Line, Mute, Panel, Round, Row, Switch, Tap, Txt } from '../src/ui/kit';
 import { Screen } from '../src/ui/Screen';
 import { C, CARDS } from '../src/ui/theme';
 
@@ -32,7 +32,6 @@ export function useRestore() {
 function Settings() {
   const m = useMoney();
   const { settings: s, setSetting, say, refresh } = useStore();
-  const { T } = useFmt();
   const ui = useUi();
   const db = useSQLiteContext();
   const restore = useRestore();
@@ -122,9 +121,6 @@ function Settings() {
       </Panel>
       <Panel style={{ marginBottom: 8 }}>
         <Head title="Money" />
-        {link('Salary', m.s.salary ? `${T(m.s.salary)} on the ${nth(m.s.payDay)}` : 'Not set', () =>
-          ui.open('salary'),
-        )}
         {link('What I spend on', m.s.cats.slice(0, 3).join(', ') + (m.s.cats.length > 3 ? '…' : ''), () =>
           ui.open('cats'),
         )}

@@ -1,6 +1,7 @@
 import { expect, test } from '@jest/globals';
-import { merge, Money, Say, type Key } from '../../src/engine/core';
+import { emptyState, merge, Money, Say, type Key, type Tx } from '../../src/engine/core';
 import { addDays } from '../../src/engine/period';
+import { whatRan } from '../../src/ui/date';
 import { demo, K, T } from '../../test-utils/helpers';
 
 const see = (m: Money) => [m.free(), m.left(), m.card('1')!.bal, m.card('2')!.bal].map((x) => x / 1000);
@@ -463,4 +464,168 @@ test('a goal is late once its month is over, not before, and not when it is reac
     false,
   ]);
   expect(m.late({ ...g, by: '2026-12-01', saved: g.target })).toBe(false);
+});
+
+/** 200TND on Pluxee, on the 1st of each month. */
+const vouchers = (m: Money, x: object = {}) =>
+  m.saveJob({ name: 'Meal vouchers', amt: K(200), kind: 'in', from: '2', freq: 'month', day: 1, ...x });
+
+test('a top-up arrives on its card by itself, and counts only from that day', () => {
+  const m = demo();
+  vouchers(m);
+  expect(see(m)).toEqual(START); // not here yet
+  m.roll('2027-01-31');
+  const [free, food] = [m.free(), m.card('2')!.bal];
+  m.roll('2027-02-01');
+  expect([m.free() - free, m.card('2')!.bal - food]).toEqual([K(200), K(200)]);
+  expect(last(m)).toMatchObject({ w: 'Meal vouchers', k: 'in', d: '2027-02-01', auto: true, src: 'c:2' });
+  expect(m.spentToday()).toBe(0);
+  m.roll('2027-02-01');
+  expect(m.card('2')!.bal - food).toBe(K(200)); // once
+  m.delTx(last(m).id);
+  expect(m.card('2')!.bal).toBe(food);
+});
+
+test('a long time away: every top-up lands on its own day, short months included', () => {
+  const m = demo();
+  vouchers(m, { day: 31, from: '1' });
+  m.roll('2027-04-30');
+  expect(m.s.tx.filter((t) => t.w === 'Meal vouchers').map((t) => t.d)).toEqual([
+    '2027-04-30',
+    '2027-03-31',
+    '2027-02-28',
+    '2027-01-31',
+  ]);
+});
+
+test('a top-up is never a bill: no reminder, nothing set aside, and its card stays while it is used', () => {
+  const m = demo();
+  const bills = m.upcoming();
+  const need = m.nextJobs();
+  vouchers(m);
+  expect([m.upcoming(), m.nextJobs(), m.cHeld('2')]).toEqual([bills, need, 0]);
+  m.card('2')!.bal = 0;
+  expect(() => m.delCard('2', T)).toThrow(new Say('Meal vouchers still uses it. Change that in Plan first.'));
+  expect(() => vouchers(m, { freq: 'week', days: [] })).toThrow(new Say('Pick at least one day.'));
+});
+
+test('the salary and what goes to goals use the card I chose', () => {
+  const m = demo();
+  m.saveCard({ name: 'BIAT', col: 3, type: 'normal', bal: 0 });
+  const id = m.s.cards[3].id;
+  expect(m.salaryCard()!.id).toBe('1'); // the first normal card until I choose
+  m.saveSalary({ amt: K(2000), day: 25, card: id });
+  m.roll('2027-01-25');
+  const before = m.card('1')!.bal;
+  const f = m.paydaySuggestion();
+  m.payday(f);
+  const goals = Object.values(f.goals).reduce((a, b) => a + b, 0);
+  expect([m.card(id)!.bal, m.card('1')!.bal]).toEqual([K(2000) - goals, before]);
+  expect(() => m.saveSalary({ amt: K(2000), day: 25, card: '2' })).toThrow(new Say('Pick a card.')); // food only
+  m.saveSalary({ amt: K(2100), day: 25 }); // the card stays when only the amount changes
+  expect(m.salaryCard()!.id).toBe(id);
+});
+
+/** 2000TND of salary goes to BIAT, not to the first card, which is empty. */
+const biat = (food = 0) => {
+  const m = new Money(emptyState('2027-01-10'));
+  m.saveCard({ name: 'Attijari', col: 0, type: 'normal', bal: 0 });
+  m.saveCard({ name: 'BIAT', col: 1, type: 'normal', bal: 0 });
+  m.saveCard({ name: 'Pluxee', col: 2, type: 'food', bal: K(food) });
+  const [first, main, pluxee] = m.s.cards;
+  m.saveSalary({ amt: K(2000), day: 25, card: main.id });
+  return { m, first, main, pluxee };
+};
+
+test('baskets are kept on the card the salary arrives on', () => {
+  const { m, first, main } = biat();
+  m.saveBasket({ name: 'Groceries', amt: K(300) });
+  m.roll('2027-01-25');
+  m.payday(m.paydaySuggestion());
+  expect([m.cFree(first), m.cFree(main), m.free()]).toEqual([0, K(1700), K(1700)]);
+  const move = (amt: number) => m.transfer({ amt: K(amt), from: `c:${main.id}`, to: `c:${first.id}` }, T);
+  expect(() => move(1701)).toThrow(Say); // the baskets need the rest
+  const basket: Key = `p:${m.baskets()[0].id}`;
+  m.transfer({ amt: K(100), from: basket, to: `c:${first.id}` }, T);
+  expect([first.bal, main.bal]).toEqual([K(100), K(1900)]);
+});
+
+test('a food card that is too small takes the rest from the card the salary arrives on', () => {
+  const { m, first, main, pluxee } = biat(10);
+  first.bal = K(5);
+  main.bal = K(2000);
+  m.pay({ amt: K(30), what: 'Groceries', from: `c:${pluxee.id}` }, T);
+  expect([pluxee.bal, first.bal, main.bal]).toEqual([0, K(5), K(1980)]);
+});
+
+test.each(['in', 'out'] as const)('a new day never repeats what already ran this month (%s)', (kind) => {
+  const { m, pluxee } = biat();
+  const save = (day: number, id?: string) =>
+    m.saveJob({ id, name: 'Monthly', amt: K(200), kind, from: pluxee.id, freq: 'month', day });
+  const days = () => m.s.tx.map((t) => t.d);
+  save(5); // the 5th is already over: nothing ran in January
+  const { id } = m.s.jobs[0];
+  save(12, id);
+  m.roll('2027-01-13');
+  expect(days()).toEqual(['2027-01-12']);
+  save(20, id);
+  expect(m.next(m.job(id)!)).toBe('2027-02-20');
+  m.roll('2027-02-21');
+  expect(days()).toEqual(['2027-02-20', '2027-01-12']);
+  // it hadn't really happened: deleting it lets the new day count
+  save(25, id);
+  m.delTx(last(m).id);
+  m.roll('2027-02-26');
+  expect(days()).toEqual(['2027-02-25', '2027-01-12']);
+});
+
+test('a new day never repeats a payment I made early', () => {
+  const { m, main } = biat();
+  const save = (day: number, id?: string) =>
+    m.saveJob({ id, name: 'Rent', amt: K(500), kind: 'out', from: main.id, freq: 'month', day });
+  save(15);
+  const { id } = m.s.jobs[0];
+  m.payNow(id);
+  save(20, id);
+  expect(m.next(m.job(id)!)).toBe('2027-02-20');
+});
+
+test('the card the salary arrives on stays until I choose another one', () => {
+  const { m, first, main } = biat();
+  expect(() => m.delCard(main.id, T)).toThrow(new Say('Salary still uses it. Change that in Plan first.'));
+  m.saveSalary({ amt: K(2000), day: 25, card: first.id });
+  expect(m.delCard(main.id, T)).toBe('BIAT removed.');
+  expect(m.delCard(first.id, T)).toBe('Attijari removed.'); // the last one: there is no other to choose
+});
+
+test('payday knows when top-ups already arrived in the new month', () => {
+  const { m, pluxee } = biat();
+  m.saveJob({ name: 'Vouchers', amt: K(200), kind: 'in', from: pluxee.id, freq: 'month', day: 25 });
+  m.roll('2027-01-24');
+  expect(m.toppedUp).toBe(false);
+  m.roll('2027-01-25');
+  expect([m.toppedUp, m.carry()]).toEqual([true, K(200)]);
+  m.payday(m.paydaySuggestion());
+  m.roll('2027-02-23'); // a salary that comes early closes this month: its top-ups are left from it
+  expect([m.early, m.toppedUp]).toEqual([true, false]);
+});
+
+test('saving up for a payment and back never repeats what already ran this month', () => {
+  const { m, main } = biat();
+  const save = (kind: 'out' | 'pot', day: number, id?: string) =>
+    m.saveJob({ id, name: 'Power', amt: K(50), kind, from: main.id, freq: 'month', day });
+  save('out', 12);
+  const { id } = m.s.jobs[0];
+  m.roll('2027-01-13');
+  save('pot', 12, id);
+  save('out', 20, id);
+  expect(m.next(m.job(id)!)).toBe('2027-02-20');
+});
+
+test('the message after a time away says what really happened', () => {
+  const tx = (...ks: Tx['k'][]) => ks.map((k) => ({ w: k === 'in' ? 'Vouchers' : 'Rent', a: K(5), k }) as Tx);
+  expect(whatRan(tx('in', 'pay'), T)).toBe(`Vouchers arrived: ${T(K(5))}. Rent paid: ${T(K(5))}.`);
+  expect(whatRan(tx('in', 'in', 'in'), T)).toBe('3 top-ups arrived.');
+  expect(whatRan(tx('pay', 'pay', 'pay'), T)).toBe('3 automatic payments were made.');
+  expect(whatRan(tx('pay', 'in', 'in'), T)).toBe('1 automatic payment was made. 2 top-ups arrived.');
 });

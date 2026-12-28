@@ -7,7 +7,22 @@ import { daysBetween, monthsBetween } from '../engine/period';
 import type { ISODate } from '../engine/types';
 import { tnd, useMoney } from '../state/Store';
 import { monthYear, nth, plural, short, WD } from '../ui/date';
-import { Amount, Chip, Chips, Field, H, Label, Line, Mute, PriceInput, Row, Tap, Txt } from '../ui/kit';
+import {
+  Amount,
+  Chip,
+  Chips,
+  Field,
+  H,
+  Label,
+  Line,
+  Mute,
+  PriceInput,
+  Row,
+  Tap,
+  Txt,
+  type Option,
+} from '../ui/kit';
+import { onDays } from '../ui/money';
 import { C, CARD_NAMES, CARDS, FONT } from '../ui/theme';
 import { Body, change, freeChange, Save, soft, typed, useTry } from './form';
 import { Gone } from './pay';
@@ -52,23 +67,35 @@ export function BasketForm({ arg }: { arg?: string }) {
   );
 }
 
-export function JobForm({ arg }: { arg?: string }) {
+const cardChips = (cs: Card[]): Option[] => cs.map((c) => [c.id, c.name, undefined, CARDS[c.col]]);
+const NEW = { in: 'New top-up', out: 'New automatic payment', pot: 'Save up for a bill' };
+const NAMES = {
+  in: 'Pluxee, meal vouchers…',
+  out: 'Rent, a subscription…',
+  pot: 'Electricity, insurance…',
+};
+/** `arg`: one to edit, or the kind of a new one. Without it, the form asks. */
+export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' } }) {
   const m = useMoney();
-  const o = arg ? m.job(arg) : undefined;
+  const id = typeof arg === 'string' ? arg : undefined;
+  const o = id ? m.job(id) : undefined;
+  const kind = (o?.kind ?? (typeof arg === 'object' ? arg.kind : 'out')) as 'in' | 'out' | 'pot';
+  const topUp = kind === 'in';
   const [f, setF] = useState(() => ({
-    kind: (o?.kind ?? 'out') as 'out' | 'pot',
+    kind,
     name: o?.name ?? '',
     amt: toInput(o?.amt),
     limit: toInput(o?.limit),
     freq: o?.freq ?? ('month' as const),
-    day: String(o?.day ?? 5),
+    day: String(o?.day ?? (topUp ? 1 : 5)),
     days: o?.days ?? [1, 2, 3, 4, 5],
-    from: o?.from ?? m.pool()[0]?.id ?? '',
+    // the salary fills the main card, so a top-up is most likely for the food card
+    from: o?.from ?? ((topUp && m.pool().find((c) => c.type === 'food')) || m.pool()[0])?.id ?? '',
   }));
   const set = (x: Partial<typeof f>) => setF((y) => ({ ...y, ...x }));
   const make = (name: string) => {
     const day = Math.round(Number(f.day));
-    if (f.kind === 'out' && f.freq === 'month' && !(day >= 1 && day <= 31))
+    if (f.kind !== 'pot' && f.freq === 'month' && !(day >= 1 && day <= 31))
       throw new Say('The day is a number from 1 to 31.');
     return {
       id: o?.id,
@@ -84,10 +111,12 @@ export function JobForm({ arg }: { arg?: string }) {
   };
   const go = (n: Money) => n.saveJob(make(f.name));
   const n = useTry(m, (x) => x.saveJob(make(f.name.trim() || 'x')), f);
-  if (arg && !o) return <Gone />;
+  if (id && !o) return <Gone />;
   const tell = () => {
     if (!n) return '';
     const j = o ? n.job(o.id)! : n.s.jobs[n.s.jobs.length - 1];
+    if (j.kind === 'in')
+      return `${n.nm(`c:${j.from}`)} gets ${tnd(j.amt)} ${j.freq === 'week' ? onDays(j.days!) : `on ${short(n.next(j)!)}`}. You don't have to do anything.`;
     const free = freeChange(m, n);
     if (j.kind === 'pot') return free;
     const times = n.occ(j, n.fresh, n.s.end);
@@ -95,6 +124,16 @@ export function JobForm({ arg }: { arg?: string }) {
     const next = n.next(j);
     return `Starts ${next ? short(next) : 'next month'}. ${free}`.trim();
   };
+  const card = (
+    <>
+      <Label>{topUp ? 'Into which card?' : 'From'}</Label>
+      {m.pool().length ? (
+        <Chips value={f.from} options={cardChips(m.pool())} onChange={(from) => set({ from })} />
+      ) : (
+        <Mute>Add a card first, in Settings.</Mute>
+      )}
+    </>
+  );
   return (
     <Body
       foot={
@@ -114,22 +153,21 @@ export function JobForm({ arg }: { arg?: string }) {
         />
       }
     >
-      <H>{o ? 'Edit' : 'New automatic'}</H>
-      <Label>What should it do?</Label>
-      <Chips
-        value={f.kind}
-        options={[
-          ['out', 'Pay it', 'rent, a subscription'],
-          ['pot', 'Save up', 'a bill that comes later'],
-        ]}
-        onChange={(kind) => set({ kind: kind as 'out' })}
-      />
-      <Field
-        label="Name"
-        placeholder="Anything you want"
-        value={f.name}
-        onChangeText={(name) => set({ name })}
-      />
+      <H>{o ? 'Edit' : NEW[f.kind]}</H>
+      {(o ? !topUp : !arg) && (
+        <>
+          <Label>What should it do?</Label>
+          <Chips
+            value={f.kind}
+            options={[
+              ['out', 'Pay it', 'rent, a subscription'],
+              ['pot', 'Save up', 'a bill that comes later'],
+            ]}
+            onChange={(kind) => set({ kind: kind as 'out' })}
+          />
+        </>
+      )}
+      <Field label="Name" placeholder={NAMES[f.kind]} value={f.name} onChangeText={(name) => set({ name })} />
       <Field
         label={f.kind === 'pot' ? 'How much each month, in TND' : 'Amount in TND'}
         placeholder="50"
@@ -137,6 +175,7 @@ export function JobForm({ arg }: { arg?: string }) {
         value={f.amt}
         onChangeText={(amt) => set({ amt })}
       />
+      {topUp && card}
       {f.kind === 'pot' ? (
         <Field
           label="Stop when it reaches (optional)"
@@ -186,16 +225,7 @@ export function JobForm({ arg }: { arg?: string }) {
           )}
         </>
       )}
-      <Label>From</Label>
-      {m.pool().length ? (
-        <Chips
-          value={f.from}
-          options={m.pool().map((c) => [c.id, c.name])}
-          onChange={(from) => set({ from })}
-        />
-      ) : (
-        <Mute>Add a card first, in Settings.</Mute>
-      )}
+      {!topUp && card}
     </Body>
   );
 }
@@ -356,14 +386,24 @@ export function CardForm({ arg }: { arg?: string }) {
 
 export function SalaryForm() {
   const m = useMoney();
-  const [f, setF] = useState({ amt: toInput(m.s.salary), day: String(m.s.payDay) });
+  const [f, setF] = useState({
+    amt: toInput(m.s.salary),
+    day: String(m.s.payDay),
+    card: m.salaryCard()?.id,
+  });
   const go = (n: Money) => {
     const day = Math.round(Number(f.day));
     if (!(day >= 1 && day <= 31)) throw new Say('The day is a number from 1 to 31.');
-    return n.saveSalary({ amt: typed(f.amt), day });
+    return n.saveSalary({ amt: typed(f.amt), day, card: f.card });
   };
+  const n = useTry(m, go, f);
+  const c = n?.salaryCard();
+  const tell =
+    n && c
+      ? `${tnd(n.s.salary)} into ${c.name} ${n.s.due ? `any day now, then on the ${nth(n.s.payDay)}` : `on ${short(n.nextSalary)}`}. The app asks if it arrived, so you can split it.`
+      : '';
   return (
-    <Body foot={<Save go={go} />}>
+    <Body foot={<Save go={go} preview={tell} />}>
       <H>Salary</H>
       <Field
         label="Amount in TND"
@@ -372,6 +412,16 @@ export function SalaryForm() {
         value={f.amt}
         onChangeText={(amt) => setF((x) => ({ ...x, amt }))}
       />
+      {!!f.card && (
+        <>
+          <Label>Into which card?</Label>
+          <Chips
+            value={f.card}
+            options={cardChips(m.main())}
+            onChange={(card) => setF((x) => ({ ...x, card }))}
+          />
+        </>
+      )}
       <Field
         label="Arrives on day"
         placeholder="25"
@@ -488,8 +538,8 @@ export function Payday() {
       <Mute style={{ marginTop: 10, marginBottom: 6 }}>Here's a suggestion. Change what you want.</Mute>
       {carry !== 0 && (
         <Row
-          title="Left from last month"
-          sub="baskets included"
+          title={m.toppedUp ? 'You already have' : 'Left from last month'}
+          sub={m.toppedUp ? 'top-ups and baskets included' : 'baskets included'}
           right={(carry > 0 ? '+' : '') + tnd(carry)}
         />
       )}

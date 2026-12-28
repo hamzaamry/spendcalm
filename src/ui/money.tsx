@@ -1,26 +1,29 @@
 import { View } from 'react-native';
 import { weekday, type Card, type Job, type Tx } from '../engine/core';
+import type { ISODate } from '../engine/types';
 import { useMoney } from '../state/Store';
 import { dd, month, short, WD } from './date';
 import { useUi } from './Host';
 import { Add, Circ, Empty, H, Icon, Line, Mute, Ring, Row, Tap, Txt, useFmt } from './kit';
-import { C } from './theme';
+import { C, CARDS } from './theme';
 
-/** A payment shows its next date, a pot shows how full it is. */
+const DateBadge = ({ d, bg, c = C.mu }: { d: ISODate; bg: string; c?: string }) => (
+  <Circ bg={bg}>
+    <Txt w={600} s={16} maxFontSizeMultiplier={1.1} style={{ lineHeight: 18 }}>
+      {dd(d)}
+    </Txt>
+    <Mute s={11} w={500} c={c} maxFontSizeMultiplier={1.1} style={{ lineHeight: 12 }}>
+      {month(d)}
+    </Mute>
+  </Circ>
+);
+/** A payment shows its next date, a top-up too, in the colour of its card; a pot shows how full it is. */
 export function Badge({ j, bg = C.s2 }: { j: Job; bg?: string }) {
   const m = useMoney();
-  const n = j.kind === 'out' && j.freq !== 'week' ? m.next(j) : undefined;
-  if (n)
-    return (
-      <Circ bg={bg}>
-        <Txt w={600} s={16} maxFontSizeMultiplier={1.1} style={{ lineHeight: 18 }}>
-          {dd(n)}
-        </Txt>
-        <Mute s={11} w={500} maxFontSizeMultiplier={1.1} style={{ lineHeight: 12 }}>
-          {month(n)}
-        </Mute>
-      </Circ>
-    );
+  const inn = j.kind === 'in';
+  const back = inn ? CARDS[m.card(j.from)?.col ?? 0] : bg;
+  const n = j.kind !== 'pot' && j.freq !== 'week' ? m.next(j) : undefined;
+  if (n) return <DateBadge d={n} bg={back} c={inn ? C.ink : C.mu} />;
   if (j.kind === 'pot' && j.limit)
     return (
       <Ring p={j.held / j.limit} size={44}>
@@ -30,7 +33,7 @@ export function Badge({ j, bg = C.s2 }: { j: Job; bg?: string }) {
       </Ring>
     );
   return (
-    <Circ bg={bg}>
+    <Circ bg={back}>
       <Icon name={j.kind === 'pot' ? 'sav' : 'plan'} />
     </Circ>
   );
@@ -44,16 +47,18 @@ export const Who = ({ n }: { n: string }) => (
 );
 
 /** "every day", "on Mon to Fri", "on Mon, Thu" */
-const onDays = (days: number[]) => {
+export const onDays = (days: number[]) => {
   if (days.length === 7) return 'every day';
   if (days.join() === '1,2,3,4,5') return 'on Mon to Fri';
   return `on ${days.map((d) => WD[d - 1]).join(', ')}`;
 };
-export function JobRows({ kind }: { kind: 'out' | 'pot' }) {
+export function JobRows({ kind }: { kind: 'in' | 'out' | 'pot' }) {
   const m = useMoney();
   const { T } = useFmt();
   const ui = useUi();
   const sub = (j: Job) => {
+    if (j.kind === 'in')
+      return `into ${m.nm(`c:${j.from}`)}${j.freq === 'week' ? ` ${onDays(j.days!)}` : ''}`;
     if (j.kind === 'pot') return `${T(j.amt)} a month${j.limit ? `, stops at ${T(j.limit)}` : ''}`;
     if (j.freq === 'week') return `${T(j.amt)} ${onDays(j.days!)}`;
     return `${T(j.amt)} from ${m.nm(`c:${j.from}`)}`;
@@ -68,11 +73,39 @@ export function JobRows({ kind }: { kind: 'out' | 'pot' }) {
             left={<Badge j={j} />}
             title={j.name}
             sub={sub(j)}
-            right={T(m.held(j))}
+            right={j.kind === 'in' ? `+${T(j.amt)}` : T(m.held(j))}
+            rc={j.kind === 'in' ? C.gr : undefined}
             onPress={() => ui.open('job', j.id)}
           />
         ))}
     </>
+  );
+}
+
+/** My salary, next to the top-ups that arrive by themselves. */
+export function SalaryRow() {
+  const m = useMoney();
+  const { T } = useFmt();
+  const ui = useUi();
+  const c = m.salaryCard();
+  const set = m.s.salary > 0;
+  return (
+    <Row
+      left={
+        set ? (
+          <DateBadge d={m.nextSalary} bg={c ? CARDS[c.col] : C.s2} c={C.ink} />
+        ) : (
+          <Circ>
+            <Icon name="wal" />
+          </Circ>
+        )
+      }
+      title="Salary"
+      sub={set ? (c ? `into ${c.name}` : undefined) : 'Not set yet'}
+      right={set ? `+${T(m.s.salary)}` : <Icon name="fwd" />}
+      rc={C.gr}
+      onPress={() => ui.open('salary')}
+    />
   );
 }
 

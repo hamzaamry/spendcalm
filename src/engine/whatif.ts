@@ -1,4 +1,4 @@
-import { wholeDown, wholeUp, type Money } from './core';
+import { sum, wholeDown, wholeUp, type Money } from './core';
 import { addDays, daysBetween, inMonth, monthsBetween } from './period';
 import type { ISODate, Millimes } from './types';
 
@@ -29,7 +29,11 @@ function nextMonth(m: Money) {
   if (!m.s.salary) return null;
   const n = m.copy();
   if (!m.s.due) n.roll(addDays(m.s.end, 1));
-  const free = n.paydayLeft(n.paydaySuggestion()) - Math.max(0, m.free()) - m.bkSum();
+  const plan = n.paydaySuggestion();
+  // food money that arrives before then: what the baskets don't need can't buy everything
+  const baskets = sum(Object.values(plan.baskets), (x) => x);
+  const food = Math.max(0, n.foodLeft() - m.foodLeft() - baskets);
+  const free = n.paydayLeft(plan) - Math.max(0, m.free()) - m.bkSum() - food;
   return { on: m.s.due ? ('' as const) : n.s.date, free, days: n.days() };
 }
 
