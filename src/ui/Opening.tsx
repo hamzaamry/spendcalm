@@ -82,6 +82,7 @@ function find(root: Box | null): Land | null {
   return { top, size: { x: all.w, y: all.h }, deck: deck && here(deck), ring: here(ring), plus: here(plus) };
 }
 
+const FADE = 120;
 function Play({ kind, soft, from, end }: Run & { end: () => void }) {
   const root = useRef<Box>(null);
   const t = useAnimatedValue(0); // the clock, in ms
@@ -92,7 +93,7 @@ function Play({ kind, soft, from, end }: Run & { end: () => void }) {
     let frame = 0;
     let was = '';
     let left = 180;
-    if (soft) Animated.timing(shown, { toValue: 1, duration: 120, useNativeDriver: true }).start();
+    if (soft) Animated.timing(shown, { toValue: 1, duration: FADE, useNativeDriver: true }).start();
     // Home may still be drawing: wait until everything stays in place
     const look = () => {
       const x = find(root.current);
@@ -112,6 +113,7 @@ function Play({ kind, soft, from, end }: Run & { end: () => void }) {
     const a = Animated.timing(t, {
       toValue: time,
       duration: time,
+      delay: soft ? FADE : 0, // seen asleep first
       easing: Easing.linear,
       useNativeDriver: true,
     });
@@ -128,10 +130,12 @@ function Play({ kind, soft, from, end }: Run & { end: () => void }) {
 
   const veil: [number, number] = wakes ? [720, 890] : [330, 420];
   const over: [number, number] = wakes ? [930, 1100] : [430, 500];
+  // faded as one picture: piece by piece, what is behind each of them would show through
   return (
     <Animated.View
       ref={root}
       collapsable={false}
+      needsOffscreenAlphaCompositing
       importantForAccessibility="no-hide-descendants"
       style={[StyleSheet.absoluteFill, { opacity: shown }]}
     >
@@ -143,6 +147,7 @@ function Play({ kind, soft, from, end }: Run & { end: () => void }) {
       />
       {land ? (
         <Animated.View
+          needsOffscreenAlphaCompositing
           style={[StyleSheet.absoluteFill, { opacity: between(t, over, [1, 0], Easing.linear) }]}
         >
           <Pieces t={t} wakes={wakes} from={from ?? { x: land.size.x / 2, y: land.size.y / 2 }} land={land} />
