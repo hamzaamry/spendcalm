@@ -1,8 +1,8 @@
 import * as LocalAuthentication from 'expo-local-authentication';
-import { Lock } from 'lucide-react-native';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, BackHandler, StyleSheet, View } from 'react-native';
 import { Say } from '../engine/core';
+import { LOGO, Logo, showApp } from '../ui/Calm';
 import { Cta, Txt } from '../ui/kit';
 import { C } from '../ui/theme';
 
@@ -41,6 +41,9 @@ export async function isMe(promptMessage: string) {
   return (await LocalAuthentication.authenticateAsync({ promptMessage })).success;
 }
 
+/** True while the lock covers the app. */
+export const Shut = createContext(false);
+
 /** Fingerprint (or phone PIN) at cold start and after a minute in the background. */
 export function LockGate({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   const [locked, setLocked] = useState(enabled);
@@ -78,21 +81,23 @@ export function LockGate({ enabled, children }: { enabled: boolean; children: Re
       {/* what I was typing stays there behind the lock */}
       {(opened || !enabled) && (
         <View style={{ flex: 1 }} importantForAccessibility={shut ? 'no-hide-descendants' : 'auto'}>
-          {children}
+          <Shut.Provider value={shut}>{children}</Shut.Provider>
         </View>
       )}
       {shut && (
         <View
+          onLayout={showApp}
           style={[
             StyleSheet.absoluteFill,
-            { backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', padding: 32 },
+            { backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
           ]}
         >
-          <Lock color={C.mu} size={40} />
-          <Txt w={600} s={19} style={{ marginVertical: 14 }}>
-            spendcalm is locked
-          </Txt>
-          <View style={{ alignSelf: 'stretch' }}>
+          {/* in the very middle, where the launch screen had it and where the opening starts */}
+          <Logo />
+          <View style={{ position: 'absolute', left: 32, right: 32, top: '50%', paddingTop: LOGO / 2 + 28 }}>
+            <Txt w={600} s={19} style={{ textAlign: 'center', marginBottom: 14 }}>
+              spendcalm is locked
+            </Txt>
             <Cta label="Unlock" onPress={ask} />
           </View>
         </View>

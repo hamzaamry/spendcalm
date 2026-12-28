@@ -18,12 +18,14 @@ import { useMoney, useStore } from '../state/Store';
 import { copySecret, failed, getDetails, useKnown } from '../system/details';
 import { isMe, useAway } from '../system/lock';
 import { Icon, Line, Num, Tap, Txt, useFmt } from './kit';
+import { mark, spots } from './Calm';
 import { cardSub } from './money';
 import { EASE, ms } from './motion';
 import { isPluxee, Pluxee, PLUXEE, PluxeeFront, PluxeeNumber, pluxeeNumber } from './Pluxee';
 import { C, CARDS } from './theme';
 
-const STEP = 50;
+export const STEP = 50;
+export const RADIUS = 16;
 const PAD = 20;
 /** A bank card is 85.6 by 54 mm. On a narrow phone, or with big text, it is as tall as its text needs. */
 const useHeight = () => {
@@ -38,6 +40,9 @@ export function Deck({ onOpen, onNew }: { onOpen: (c: Card) => void; onNew: () =
   const cs = m.s.cards;
   const H = useHeight();
   const [front, setFront] = useState('');
+  useEffect(() => {
+    spots.front = front;
+  }, [front]);
   if (!cs.length)
     return (
       <Tap
@@ -45,7 +50,7 @@ export function Deck({ onOpen, onNew }: { onOpen: (c: Card) => void; onNew: () =
         style={{
           height: H,
           marginHorizontal: 12,
-          borderRadius: 16,
+          borderRadius: RADIUS,
           borderWidth: 1.5,
           borderStyle: 'dashed',
           borderColor: '#55535c',
@@ -59,7 +64,11 @@ export function Deck({ onOpen, onNew }: { onOpen: (c: Card) => void; onNew: () =
   const top = cs.find((c) => c.id === front) ?? cs[0];
   const order = [...cs.filter((c) => c !== top), top];
   return (
-    <View style={{ height: H + STEP * (cs.length - 1), marginHorizontal: 12, marginBottom: 6 }}>
+    <View
+      ref={mark('deck')}
+      collapsable={false}
+      style={{ height: H + STEP * (cs.length - 1), marginHorizontal: 12, marginBottom: 6 }}
+    >
       {cs.map((c) => (
         <One
           key={c.id}
@@ -466,7 +475,7 @@ const SHAPE = {
   food: 'M150 161L256 34V161Z M196 161L256 89V161Z M96 161L236 0H256V22L138 161Z',
   save: 'M256 161V10A151 151 0 0 0 105 161Z M256 161V62A99 99 0 0 0 157 161Z M256 161V112A49 49 0 0 0 207 161Z',
 };
-export function Plastic({
+function Plastic({
   col,
   type,
   style,
@@ -481,7 +490,7 @@ export function Plastic({
     <View
       style={[
         {
-          borderRadius: 16,
+          borderRadius: RADIUS,
           backgroundColor: CARDS[col] ?? CARDS[0],
           overflow: 'hidden',
           boxShadow: '0 -5px 16px rgba(0,0,0,0.34)',
@@ -514,7 +523,7 @@ export function Plastic({
         style={[
           StyleSheet.absoluteFill,
           {
-            borderRadius: 16,
+            borderRadius: RADIUS,
             borderWidth: 1,
             borderColor: 'rgba(255,255,255,0.13)',
             borderTopColor: 'rgba(255,255,255,0.3)',
@@ -524,7 +533,7 @@ export function Plastic({
     </View>
   );
 }
-export const Gold = () => (
+const Gold = () => (
   <Svg width={43} height={32} viewBox="0 0 43 32">
     <Defs>
       <Shade id="gold" x1="0" y1="0" x2="1" y2="1">
@@ -552,7 +561,7 @@ export const Gold = () => (
   </Svg>
 );
 /** Pay without contact. */
-export const Waves = () => (
+const Waves = () => (
   <Svg width={16} height={24} viewBox="0 0 16 24">
     <Path
       d="M2.5 8.5a7 7 0 0 1 0 7M7 6a12 12 0 0 1 0 12M11.5 3.5a17 17 0 0 1 0 17"

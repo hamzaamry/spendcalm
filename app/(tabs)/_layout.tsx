@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Animated, Pressable, StyleSheet, useAnimatedValue, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../../src/state/Store';
+import { mark } from '../../src/ui/Calm';
 import { useUi } from '../../src/ui/Host';
 import { Icon, Tap, Txt, type IconName } from '../../src/ui/kit';
 import { EASE, ms, reduced } from '../../src/ui/motion';
@@ -99,7 +100,11 @@ function Bar({
                 }}
               />
               {TABS.slice(0, 2).map(tab)}
-              <View style={{ width: PLUS, alignItems: 'center', justifyContent: 'center' }}>
+              <View
+                ref={mark('plus')}
+                collapsable={false}
+                style={{ width: PLUS, alignItems: 'center', justifyContent: 'center' }}
+              >
                 <Tap
                   onPress={() => ui.open('pay')}
                   accessibilityLabel="Add a payment"

@@ -96,7 +96,14 @@ export async function dumpAll(db: SQLiteDatabase): Promise<Record<string, Row[]>
   return out;
 }
 // about this install, not the money: Android's folder access doesn't travel with a backup
-const INSTALL_SETTINGS = ['backup_dir', 'last_backup', 'backup_error', 'update_last_check', 'update_found'];
+const INSTALL_SETTINGS = [
+  'backup_dir',
+  'last_backup',
+  'backup_error',
+  'update_last_check',
+  'update_found',
+  'last_open',
+];
 /** Replace everything with the backup, or change nothing if any of it is unreadable. */
 export async function restoreAll(
   db: SQLiteDatabase,
