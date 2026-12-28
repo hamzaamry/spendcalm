@@ -1,68 +1,40 @@
-"""Draws the app icons (a sun setting over calm water) into assets/. Needs Pillow."""
+"""Draws the logo (a bank card, asleep, on an orange circle) into assets/. Needs Pillow."""
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 OUT = Path(__file__).resolve().parent.parent / 'assets'
-S = 2048  # drawn large, scaled down for smooth edges
-C = S // 2
-BG, GLOW = (14, 11, 31), (42, 34, 80)
+S = 4096  # drawn large, scaled down for smooth edges
+ORANGE, INK, DARK = '#ff8a4c', '#f5f3ef', '#131216'
+# the logo is drawn on a circle 84 wide, the same numbers as src/ui/Calm.tsx
+CIRCLE, W, H, R = 84, 62, 39, 7.5
 
 
-def gradient(top, bottom, y0, y1):
-    column = Image.new('RGB', (1, S))
-    for y in range(S):
-        t = min(1, max(0, (y - y0) / (y1 - y0)))
-        column.putpixel((0, y), tuple(round(a + (b - a) * t) for a, b in zip(top, bottom)))
-    return column.resize((S, S)).convert('RGBA')
-
-
-def mark():
-    """The logo alone on transparent, centred, inside Android's adaptive safe zone."""
+def mark(k, card=INK, eye=DARK, circle=None):
+    """The card in the middle of a transparent square; `k`: how much of the square one unit takes."""
     im = Image.new('RGBA', (S, S))
-
-    def paint(fill, shape):
-        mask = Image.new('L', (S, S))
-        shape(ImageDraw.Draw(mask))
-        im.paste(fill, (0, 0), mask)
-
-    horizon, r = 1021, 420
-    paint(gradient((255, 190, 130), (255, 128, 66), horizon - r, horizon),
-          lambda d: d.pieslice([C - r, horizon - r, C + r, horizon + r], 180, 360, fill=255))
-
-    def water(d):
-        for y, w in ((1111, 1100), (1261, 760), (1411, 420)):
-            d.rounded_rectangle([C - w // 2, y - 36, C + w // 2, y + 36], 36, fill=255)
-
-    paint(gradient((150, 120, 255), (90, 70, 190), 1071, 1451), water)
+    d = ImageDraw.Draw(im)
+    u = S * k
+    at = lambda *xy: [S / 2 + v * u for v in xy]
+    if circle:
+        r = CIRCLE / 2
+        d.ellipse(at(-r, -r, r, r), fill=circle)
+    d.rounded_rectangle(at(-W / 2, -H / 2, W / 2, H / 2), R * u, fill=card)
+    for x in (-9.4, 9.4):
+        d.arc(at(x - 7.9, -8.4, x + 7.9, 7.4), 0, 180, fill=eye, width=round(3.6 * u))
+        for end in (x - 6.1, x + 6.1):
+            d.ellipse(at(end - 1.8, -2.3, end + 1.8, 1.3), fill=eye)
     return im
-
-
-def background():
-    im = Image.new('RGBA', (S, S), BG)
-    mask = Image.new('L', (S, S))
-    ImageDraw.Draw(mask).ellipse([C - 700, C - 750, C + 700, C + 650], fill=255)
-    im.paste(GLOW, (0, 0), mask.filter(ImageFilter.GaussianBlur(260)))
-    return im
-
-
-def white(im):
-    out = Image.new('RGBA', im.size, (255, 255, 255, 0))
-    out.putalpha(im.getchannel('A'))
-    return out
 
 
 def save(im, name, size=1024):
     im.resize((size, size), Image.LANCZOS).save(OUT / name)
 
 
-logo, bg = mark(), background()
-save(Image.alpha_composite(bg, logo).convert('RGB'), 'icon.png')
-save(bg.convert('RGB'), 'android-icon-background.png')
-save(logo, 'android-icon-foreground.png')
-save(white(logo), 'android-icon-monochrome.png')
-# status bar icons are tiny, so the mark fills the canvas instead of keeping the safe zone
-small = white(logo).crop(logo.getbbox())
-side = small.width + 80
-canvas = Image.new('RGBA', (side, side), (255, 255, 255, 0))
-canvas.paste(small, (40, (side - small.height) // 2))
-save(canvas, 'notification-icon.png', 96)
+plain = Image.new('RGBA', (S, S), ORANGE)
+clear = (0, 0, 0, 0)  # the eyes are holes where Android paints the shape itself
+save(Image.alpha_composite(plain, mark(1 / 92)).convert('RGB'), 'icon.png')
+# Android shows the middle 72 of 108
+save(mark(1 / 92 * 72 / 108), 'android-icon-foreground.png')
+save(mark(1 / 92 * 72 / 108, 'white', clear), 'android-icon-monochrome.png')
+save(mark(1 / 66, 'white', clear), 'notification-icon.png', 96)
+save(mark(1 / CIRCLE, circle=ORANGE), 'splash.png')

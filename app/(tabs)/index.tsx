@@ -4,6 +4,7 @@ import { sum } from '../../src/engine/core';
 import { useMoney, useStore } from '../../src/state/Store';
 import { useUpdate, useUpdatePhase } from '../../src/system/updates';
 import { dayName, long, plural } from '../../src/ui/date';
+import { mark } from '../../src/ui/Calm';
 import { Deck } from '../../src/ui/Deck';
 import { useUi } from '../../src/ui/Host';
 import {
@@ -68,21 +69,23 @@ function Hero() {
           </Txt>
           <Mute style={{ marginTop: 2 }}>{until}</Mute>
         </View>
-        <Ring p={allow ? left / allow : 0} size={96}>
-          <Txt
-            w={600}
-            s={19}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            maxFontSizeMultiplier={1.1}
-            style={{ maxWidth: 66 }}
-          >
-            {F(allow)}
-          </Txt>
-          <Mute s={11} maxFontSizeMultiplier={1.1}>
-            TND a day
-          </Mute>
-        </Ring>
+        <View ref={mark('ring')} collapsable={false}>
+          <Ring p={allow ? left / allow : 0} size={96}>
+            <Txt
+              w={600}
+              s={19}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1.1}
+              style={{ maxWidth: 66 }}
+            >
+              {F(allow)}
+            </Txt>
+            <Mute s={11} maxFontSizeMultiplier={1.1}>
+              TND a day
+            </Mute>
+          </Ring>
+        </View>
       </Line>
       {food > 0 && free > 0 && (
         <Txt w={600} s={14} style={{ marginTop: 10 }}>
