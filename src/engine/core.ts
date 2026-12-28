@@ -548,7 +548,7 @@ export class Money {
       if (j.freq === 'week') j.days = [...f.days!].sort((a, b) => a - b);
       else j.day = Math.min(31, Math.max(1, Math.round(f.day ?? 1)));
       if (o?.skip) j.skip = o.skip;
-      if (o?.freq === 'month' && j.freq === 'month' && o.day !== j.day) {
+      if (o && o.freq !== 'week' && j.freq === 'month' && o.day !== j.day) {
         // a new day counts from the month after the last one that ran, or that I paid early
         const ran = since(this.s.tx, inMonth(this.s.date, 0)).find((t) => t.auto && t.jid === o.id)?.d ?? '';
         const last = o.skip && o.skip > ran ? o.skip : ran;
@@ -766,6 +766,10 @@ export class Money {
           )) +
       this.bkSum()
     );
+  }
+  /** Top-ups of the new month are already in `carry()`: the salary came later than them. */
+  get toppedUp() {
+    return !this.early && since(this.s.tx, this.start).some((t) => t.auto && t.k === 'in');
   }
   paydayLeft(f: PaydayForm) {
     return (

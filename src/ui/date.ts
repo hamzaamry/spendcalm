@@ -1,4 +1,4 @@
-import { weekday } from '../engine/core';
+import { weekday, type Fmt, type Tx } from '../engine/core';
 import { daysBetween } from '../engine/period';
 import type { ISODate } from '../engine/types';
 
@@ -33,6 +33,20 @@ export const monthIn = (d: ISODate, now: ISODate) =>
 export const monthYear = (d: ISODate) => `${month(d)} ${d.slice(0, 4)}`;
 /** "1 day", "2 days" */
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** What ran by itself since the last time: one by one, or only how many when there are more than two. */
+export function whatRan(auto: Tx[], T: Fmt) {
+  const isIn = (t: Tx) => t.k === 'in';
+  if (auto.length <= 2)
+    return auto.map((t) => `${t.w} ${isIn(t) ? 'arrived' : 'paid'}: ${T(t.a)}.`).join(' ');
+  const ins = auto.filter(isIn).length;
+  const outs = auto.length - ins;
+  return [
+    outs && `${plural(outs, 'automatic payment')} ${outs === 1 ? 'was' : 'were'} made.`,
+    ins && `${plural(ins, 'top-up')} arrived.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 /** "25th" */
 export const nth = (n: number) =>
   n + (n % 100 > 10 && n % 100 < 14 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'));

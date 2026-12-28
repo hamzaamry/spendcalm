@@ -154,7 +154,7 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
       }
     >
       <H>{o ? 'Edit' : NEW[f.kind]}</H>
-      {!arg && (
+      {(o ? !topUp : !arg) && (
         <>
           <Label>What should it do?</Label>
           <Chips
@@ -400,7 +400,7 @@ export function SalaryForm() {
   const c = n?.salaryCard();
   const tell =
     n && c
-      ? `${tnd(n.s.salary)} into ${c.name} on ${short(n.nextSalary)}. The app asks if it arrived, so you can split it.`
+      ? `${tnd(n.s.salary)} into ${c.name} ${n.s.due ? `any day now, then on the ${nth(n.s.payDay)}` : `on ${short(n.nextSalary)}`}. The app asks if it arrived, so you can split it.`
       : '';
   return (
     <Body foot={<Save go={go} preview={tell} />}>
@@ -538,8 +538,8 @@ export function Payday() {
       <Mute style={{ marginTop: 10, marginBottom: 6 }}>Here's a suggestion. Change what you want.</Mute>
       {carry !== 0 && (
         <Row
-          title="Left from last month"
-          sub="baskets included"
+          title={m.toppedUp ? 'You already have' : 'Left from last month'}
+          sub={m.toppedUp ? 'top-ups and baskets included' : 'baskets included'}
           right={(carry > 0 ? '+' : '') + tnd(carry)}
         />
       )}

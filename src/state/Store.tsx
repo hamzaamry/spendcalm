@@ -18,6 +18,7 @@ import { todayISO } from '../engine/period';
 import { autoBackup } from '../system/backup';
 import { keepDetailsOf } from '../system/details';
 import { scheduleReminders } from '../system/notifications';
+import { whatRan } from '../ui/date';
 
 export const tnd = (x: number) => `${formatTND(x)}TND`;
 export type Toast = { text: string; undo?: string; n: number };
@@ -86,13 +87,7 @@ function useStoreState() {
             n.roll(today);
             await store.save(db, old.s, n.s);
             const auto = n.s.tx.filter((t) => t.n > had && t.auto);
-            const some = auto.some((t) => t.k === 'in') ? 'payments and top-ups' : 'payments';
-            if (auto.length)
-              say(
-                auto.length > 2
-                  ? `${auto.length} automatic ${some} were made.`
-                  : auto.map((t) => `${t.w} ${t.k === 'in' ? 'arrived' : 'paid'}: ${tnd(t.a)}.`).join(' '),
-              );
+            if (auto.length) say(whatRan(auto, tnd));
             // settings first: the lock and the setup screen depend on them
             if (!was) setSettings(await store.getSettings(db));
             show(n);

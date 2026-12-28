@@ -1,6 +1,7 @@
 import { expect, test } from '@jest/globals';
-import { emptyState, merge, Money, Say, type Key } from '../../src/engine/core';
+import { emptyState, merge, Money, Say, type Key, type Tx } from '../../src/engine/core';
 import { addDays } from '../../src/engine/period';
+import { whatRan } from '../../src/ui/date';
 import { demo, K, T } from '../../test-utils/helpers';
 
 const see = (m: Money) => [m.free(), m.left(), m.card('1')!.bal, m.card('2')!.bal].map((x) => x / 1000);
@@ -595,4 +596,36 @@ test('the card the salary arrives on stays until I choose another one', () => {
   m.saveSalary({ amt: K(2000), day: 25, card: first.id });
   expect(m.delCard(main.id, T)).toBe('BIAT removed.');
   expect(m.delCard(first.id, T)).toBe('Attijari removed.'); // the last one: there is no other to choose
+});
+
+test('payday knows when top-ups already arrived in the new month', () => {
+  const { m, pluxee } = biat();
+  m.saveJob({ name: 'Vouchers', amt: K(200), kind: 'in', from: pluxee.id, freq: 'month', day: 25 });
+  m.roll('2027-01-24');
+  expect(m.toppedUp).toBe(false);
+  m.roll('2027-01-25');
+  expect([m.toppedUp, m.carry()]).toEqual([true, K(200)]);
+  m.payday(m.paydaySuggestion());
+  m.roll('2027-02-23'); // a salary that comes early closes this month: its top-ups are left from it
+  expect([m.early, m.toppedUp]).toEqual([true, false]);
+});
+
+test('saving up for a payment and back never repeats what already ran this month', () => {
+  const { m, main } = biat();
+  const save = (kind: 'out' | 'pot', day: number, id?: string) =>
+    m.saveJob({ id, name: 'Power', amt: K(50), kind, from: main.id, freq: 'month', day });
+  save('out', 12);
+  const { id } = m.s.jobs[0];
+  m.roll('2027-01-13');
+  save('pot', 12, id);
+  save('out', 20, id);
+  expect(m.next(m.job(id)!)).toBe('2027-02-20');
+});
+
+test('the message after a time away says what really happened', () => {
+  const tx = (...ks: Tx['k'][]) => ks.map((k) => ({ w: k === 'in' ? 'Vouchers' : 'Rent', a: K(5), k }) as Tx);
+  expect(whatRan(tx('in', 'pay'), T)).toBe(`Vouchers arrived: ${T(K(5))}. Rent paid: ${T(K(5))}.`);
+  expect(whatRan(tx('in', 'in', 'in'), T)).toBe('3 top-ups arrived.');
+  expect(whatRan(tx('pay', 'pay', 'pay'), T)).toBe('3 automatic payments were made.');
+  expect(whatRan(tx('pay', 'in', 'in'), T)).toBe('1 automatic payment was made. 2 top-ups arrived.');
 });
