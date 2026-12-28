@@ -85,12 +85,13 @@ function useStoreState() {
             const had = n.s.seq;
             n.roll(today);
             await store.save(db, old.s, n.s);
-            const paid = n.s.tx.filter((t) => t.n > had && t.auto);
-            if (paid.length)
+            const auto = n.s.tx.filter((t) => t.n > had && t.auto);
+            const some = auto.some((t) => t.k === 'in') ? 'payments and top-ups' : 'payments';
+            if (auto.length)
               say(
-                paid.length > 2
-                  ? `${paid.length} automatic payments were made.`
-                  : paid.map((t) => `${t.w} paid: ${tnd(t.a)}.`).join(' '),
+                auto.length > 2
+                  ? `${auto.length} automatic ${some} were made.`
+                  : auto.map((t) => `${t.w} ${t.k === 'in' ? 'arrived' : 'paid'}: ${tnd(t.a)}.`).join(' '),
               );
             // settings first: the lock and the setup screen depend on them
             if (!was) setSettings(await store.getSettings(db));

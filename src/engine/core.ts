@@ -9,8 +9,8 @@ export type Job = {
   id: string;
   name: string;
   amt: Millimes;
-  kind: 'out' | 'pot' | 'basket'; // paid by itself | saved up for a later bill | monthly limit
-  from: string; // card id, empty for baskets (any card can pay)
+  kind: 'in' | 'out' | 'pot' | 'basket'; // arrives by itself | paid by itself | saved up for a later bill | monthly limit
+  from: string; // card id (where it arrives for 'in'), empty for baskets (any card can pay)
   held: Millimes; // what is in the pot or basket now
   limit?: Millimes;
   freq?: 'month' | 'week';
@@ -48,6 +48,7 @@ export type Meta = {
   end: ISODate; // last day of this one
   payDay: number;
   salary: Millimes;
+  salaryTo?: string; // the card it arrives on; the first normal card until I choose
   due: boolean;
   chk: boolean;
   hide: boolean;
@@ -144,7 +145,7 @@ export class Money {
     return sum(this.s.goals, (g) => g.saved) + this.s.loose;
   }
   hit(j: Job, d: ISODate) {
-    if (j.kind !== 'out' || (j.skip && d <= j.skip)) return false;
+    if ((j.kind !== 'out' && j.kind !== 'in') || (j.skip && d <= j.skip)) return false;
     return j.freq === 'week' ? !!j.days?.includes(weekday(d)) : d === inMonth(d, 0, j.day ?? 1);
   }
   /** How many times `j` is paid from `a` to `b`. */
@@ -185,6 +186,9 @@ export class Money {
   }
   main() {
     return this.s.cards.filter((c) => c.type === 'normal');
+  }
+  salaryCard() {
+    return this.main().find((c) => c.id === this.s.salaryTo) ?? this.main()[0];
   }
   bkSum() {
     return sum(this.baskets(), (j) => j.held);
@@ -281,11 +285,14 @@ export class Money {
     const c = k[0] === 'c' && this.card(kid(k));
     return this.avail(k) + (c && c.type === 'food' ? Math.max(0, this.main()[0]?.bal ?? 0) : 0);
   }
+  /** The day of the next salary to come. */
+  get nextSalary() {
+    return this.s.due ? this.start : addDays(this.s.end, 1);
+  }
   /** What a goal needs from each salary to be ready on time. */
   per(g: Goal) {
     if (!g.by) return 0;
-    const salary = this.s.due ? this.start : addDays(this.s.end, 1); // the next one to come
-    const months = Math.max(1, monthsBetween(salary, g.by));
+    const months = Math.max(1, monthsBetween(this.nextSalary, g.by));
     return wholeUp(Math.max(0, g.target - g.saved) / months);
   }
   /** Its month is over and the money isn't there yet. */
@@ -530,7 +537,7 @@ export class Money {
       this.pool().some((c) => c.id === f.from),
       this.pool().length ? 'Pick a card.' : 'Add a card first, in Settings.',
     );
-    this.need(f.kind !== 'out' || f.freq !== 'week' || f.days?.length, 'Pick at least one day.');
+    this.need(f.kind === 'pot' || f.freq !== 'week' || f.days?.length, 'Pick at least one day.');
     const j: Job = { id: o?.id ?? newId(), name, amt: f.amt, kind: f.kind, from: f.from, held: 0 };
     if (f.kind === 'pot') {
       if (f.limit) j.limit = f.limit;
@@ -546,7 +553,7 @@ export class Money {
     else this.s.jobs.push(j);
     return `${name} saved.`;
   }
-  /** Basket, pot or automatic payment. Whatever it held is free again. */
+  /** Basket, pot, top-up or automatic payment. Whatever it held is free again. */
   delJob(id: string) {
     const j = this.job(id);
     this.need(j, 'Already removed.');
@@ -633,8 +640,15 @@ export class Money {
     this.s.gone[`c:${id}`] = c.name;
     return `${c.name} removed.`;
   }
-  saveSalary(f: { amt: Millimes; day: number }) {
+  saveSalary(f: { amt: Millimes; day: number; card?: string }) {
     this.amount(f.amt);
+    if (f.card) {
+      this.need(
+        this.main().some((c) => c.id === f.card),
+        'Pick a card.',
+      );
+      this.s.salaryTo = f.card;
+    }
     this.s.salary = f.amt;
     const day = Math.min(31, Math.max(1, Math.round(f.day) || 25));
     if (day !== this.s.payDay) {
@@ -762,7 +776,7 @@ export class Money {
     };
   }
   payday(f: PaydayForm) {
-    const m = this.main()[0];
+    const m = this.salaryCard();
     const tot = sum(Object.values(f.goals), (x) => x);
     const early = this.early;
     const pd = early || this.s.due;
@@ -802,7 +816,7 @@ export class Money {
     return 'Your new month is ready.';
   }
 
-  /** Bring the app to today: automatic payments for every day since the last time, and new months. */
+  /** Bring the app to today: top-ups and automatic payments for every day since the last time, and new months. */
   roll(today: ISODate) {
     const s = this.s;
     s.date = today;
@@ -820,14 +834,10 @@ export class Money {
           }
       }
       for (const j of s.jobs) {
-        if (this.hit(j, s.ran))
-          this.rec(j.name, j.amt, 'pay', [[`c:${j.from}`, -j.amt]], {
-            src: `c:${j.from}`,
-            d: s.ran,
-            auto: true,
-            job: true,
-            jid: j.id,
-          });
+        if (!this.hit(j, s.ran)) continue;
+        const x = { src: `c:${j.from}` as Key, d: s.ran, auto: true, jid: j.id };
+        if (j.kind === 'in') this.rec(j.name, j.amt, 'in', [[x.src, j.amt]], x);
+        else this.rec(j.name, j.amt, 'pay', [[x.src, -j.amt]], { ...x, job: true });
       }
     }
   }
@@ -836,7 +846,7 @@ export class Money {
     const to = addDays(this.s.date, 30);
     const out: { date: ISODate; label: string; amount: Millimes }[] = [];
     for (const j of this.s.jobs)
-      if (j.freq !== 'week')
+      if (j.kind === 'out' && j.freq !== 'week')
         for (let d = this.fresh; d <= to; d = addDays(d, 1))
           if (this.hit(j, d)) out.push({ date: d, label: j.name, amount: j.amt });
     return out.sort((a, b) => a.date.localeCompare(b.date));

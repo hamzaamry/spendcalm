@@ -13,6 +13,7 @@ A calm budgeting app for Android that answers one question: **how much can I spe
 - **Month = salary to salary:** a month runs from your payday to the day before the next one, not the calendar month. On payday, one sheet splits the salary between goals, baskets and free money.
 - **Cards:** normal cards, a food-only card and savings. Every payment says where it was paid from, and a food card counts towards your baskets.
 - **Baskets:** optional monthly limits for things like groceries or going out. Nothing is created for you.
+- **Automatic top-ups:** a salary, meal vouchers, any money that arrives by itself. Pick the card and the day. It counts from the day it arrives.
 - **Automatic payments:** rent, a subscription, transport on workdays. They leave by themselves on their day. For bills that come every few months, save a part each month, up to a limit.
 - **Goals and debts:** what to save each month to be ready on time, what you owe and what you are owed.
 - **Stats:** where the month went, day by day, what changed, months compared, when you'll reach your goals, and your own habits.

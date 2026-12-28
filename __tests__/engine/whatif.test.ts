@@ -143,3 +143,14 @@ test('saving up: same amount in the goal when the salary is late, and only with 
   bare.s.goals = [];
   expect(ask(bare, 1200).better).toBeNull();
 });
+
+test('waiting for the salary never counts a food top-up as money for anything', () => {
+  const m = demo();
+  const before = outlook(m).next!.free;
+  const add = (from: string, amt: number) =>
+    m.saveJob({ name: `Top-up ${from}`, amt: K(amt), kind: 'in', from, freq: 'month', day: 20 });
+  add('2', 1000); // baskets need 300 of it, the rest only buys food
+  expect((outlook(m).next!.free - before) / 1000).toBe(300);
+  add('1', 50);
+  expect((outlook(m).next!.free - before) / 1000).toBe(350);
+});

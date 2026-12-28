@@ -464,3 +464,63 @@ test('a goal is late once its month is over, not before, and not when it is reac
   ]);
   expect(m.late({ ...g, by: '2026-12-01', saved: g.target })).toBe(false);
 });
+
+/** 200TND on Pluxee, on the 1st of each month. */
+const vouchers = (m: Money, x: object = {}) =>
+  m.saveJob({ name: 'Meal vouchers', amt: K(200), kind: 'in', from: '2', freq: 'month', day: 1, ...x });
+
+test('a top-up arrives on its card by itself, and counts only from that day', () => {
+  const m = demo();
+  vouchers(m);
+  expect(see(m)).toEqual(START); // not here yet
+  m.roll('2027-01-31');
+  const [free, food] = [m.free(), m.card('2')!.bal];
+  m.roll('2027-02-01');
+  expect([m.free() - free, m.card('2')!.bal - food]).toEqual([K(200), K(200)]);
+  expect(last(m)).toMatchObject({ w: 'Meal vouchers', k: 'in', d: '2027-02-01', auto: true, src: 'c:2' });
+  expect(m.spentToday()).toBe(0);
+  m.roll('2027-02-01');
+  expect(m.card('2')!.bal - food).toBe(K(200)); // once
+  m.delTx(last(m).id);
+  expect(m.card('2')!.bal).toBe(food);
+});
+
+test('a long time away: every top-up lands on its own day, short months included', () => {
+  const m = demo();
+  vouchers(m, { day: 31, from: '1' });
+  m.roll('2027-04-30');
+  expect(m.s.tx.filter((t) => t.w === 'Meal vouchers').map((t) => t.d)).toEqual([
+    '2027-04-30',
+    '2027-03-31',
+    '2027-02-28',
+    '2027-01-31',
+  ]);
+});
+
+test('a top-up is never a bill: no reminder, nothing set aside, and its card stays while it is used', () => {
+  const m = demo();
+  const bills = m.upcoming();
+  const need = m.nextJobs();
+  vouchers(m);
+  expect([m.upcoming(), m.nextJobs(), m.cHeld('2')]).toEqual([bills, need, 0]);
+  m.card('2')!.bal = 0;
+  expect(() => m.delCard('2', T)).toThrow(new Say('Meal vouchers still uses it. Change that in Plan first.'));
+  expect(() => vouchers(m, { freq: 'week', days: [] })).toThrow(new Say('Pick at least one day.'));
+});
+
+test('the salary and what goes to goals use the card I chose', () => {
+  const m = demo();
+  m.saveCard({ name: 'BIAT', col: 3, type: 'normal', bal: 0 });
+  const id = m.s.cards[3].id;
+  expect(m.salaryCard()!.id).toBe('1'); // the first normal card until I choose
+  m.saveSalary({ amt: K(2000), day: 25, card: id });
+  m.roll('2027-01-25');
+  const before = m.card('1')!.bal;
+  const f = m.paydaySuggestion();
+  m.payday(f);
+  const goals = Object.values(f.goals).reduce((a, b) => a + b, 0);
+  expect([m.card(id)!.bal, m.card('1')!.bal]).toEqual([K(2000) - goals, before]);
+  expect(() => m.saveSalary({ amt: K(2000), day: 25, card: '2' })).toThrow(new Say('Pick a card.')); // food only
+  m.saveSalary({ amt: K(2100), day: 25 }); // the card stays when only the amount changes
+  expect(m.salaryCard()!.id).toBe(id);
+});
