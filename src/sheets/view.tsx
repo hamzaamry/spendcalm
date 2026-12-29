@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { sum } from '../engine/core';
+import { sortOf, sum } from '../engine/core';
 import { useMoney, useStore } from '../state/Store';
 import { askPermission } from '../system/notifications';
 import { dayName, long, monthYear, plural, short } from '../ui/date';
 import { useUi } from '../ui/Host';
+import { fills } from '../ui/money';
 import {
   Add,
   Bar,
@@ -35,7 +36,7 @@ export function How() {
   const ui = useUi();
   const held = (k: string) =>
     sum(
-      m.s.jobs.filter((j) => j.kind === k),
+      m.s.jobs.filter((j) => sortOf(j) === k),
       (j) => m.held(j),
     );
   const row = (l: string, v: string, c?: string) => (
@@ -46,6 +47,7 @@ export function How() {
       <H style={{ marginBottom: 6 }}>Where this number comes from</H>
       {m.pool().map((c) => row(`On ${c.name}`, T(c.bal)))}
       {held('out') > 0 && row('Automatic payments to come', `-${T(held('out'))}`)}
+      {held('save') > 0 && row('Going to savings', `-${T(held('save'))}`)}
       {held('pot') > 0 && row('Saved up for bills', `-${T(held('pot'))}`)}
       {m.baskets().map((j) => row(`${j.name} basket`, `-${T(j.held)}`))}
       {row('Free to use', T(m.free()), m.free() < 0 ? C.or : C.gr)}
@@ -121,6 +123,7 @@ export function GoalView({ arg }: { arg: string }) {
   const ui = useUi();
   const g = m.goal(arg);
   if (!g) return <Gone />;
+  const auto = m.autoTo(`g:${g.id}`);
   return (
     <Body
       foot={
@@ -143,11 +146,13 @@ export function GoalView({ arg }: { arg: string }) {
         of {T(g.target)}.
         {g.saved >= g.target
           ? ' Goal reached.'
-          : !g.by
-            ? ''
-            : m.late(g)
-              ? ` It was planned for ${monthYear(g.by)}. Tap Edit to pick a new date.`
-              : ` Save ${T(m.per(g))} a month to be ready in ${monthYear(g.by)}.`}
+          : auto
+            ? ` ${fills(m, auto, T)}.`
+            : !g.by
+              ? ''
+              : m.late(g)
+                ? ` It was planned for ${monthYear(g.by)}. Tap Edit to pick a new date.`
+                : ` Save ${T(m.per(g))} a month to be ready in ${monthYear(g.by)}.`}
       </Mute>
     </Body>
   );

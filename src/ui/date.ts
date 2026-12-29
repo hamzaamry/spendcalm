@@ -35,14 +35,18 @@ export const monthYear = (d: ISODate) => `${month(d)} ${d.slice(0, 4)}`;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** What ran by itself since the last time: one by one, or only how many when there are more than two. */
 export function whatRan(auto: Tx[], T: Fmt) {
-  const isIn = (t: Tx) => t.k === 'in';
-  if (auto.length <= 2)
-    return auto.map((t) => `${t.w} ${isIn(t) ? 'arrived' : 'paid'}: ${T(t.a)}.`).join(' ');
-  const ins = auto.filter(isIn).length;
-  const outs = auto.length - ins;
+  const said = (t: Tx) =>
+    t.k === 'move'
+      ? `${T(t.a)} moved t${t.w.slice(1)}.`
+      : `${t.w} ${t.k === 'in' ? 'arrived' : 'paid'}: ${T(t.a)}.`;
+  if (auto.length <= 2) return auto.map(said).join(' ');
+  const ins = auto.filter((t) => t.k === 'in').length;
+  const moves = auto.filter((t) => t.k === 'move').length;
+  const outs = auto.length - ins - moves;
   return [
     outs && `${plural(outs, 'automatic payment')} ${outs === 1 ? 'was' : 'were'} made.`,
     ins && `${plural(ins, 'top-up')} arrived.`,
+    moves && `Money went to savings ${moves === 1 ? 'once' : `${moves} times`}.`,
   ]
     .filter(Boolean)
     .join(' ');

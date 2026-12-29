@@ -27,7 +27,7 @@ type Plan = {
   daily: boolean;
   bills: boolean;
   hide: boolean;
-  upcoming: { date: ISODate; label: string; amount: Millimes }[];
+  upcoming: { date: ISODate; label: string; amount: Millimes; save?: boolean }[];
 };
 // same inputs as last time → alarms already set; also stops two overlapping calls from scheduling duplicates
 let lastKey = '';
@@ -64,8 +64,8 @@ async function scheduleNow(a: Plan, granted: boolean) {
       if (when <= new Date()) continue;
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: `${u.label} is paid tomorrow`,
-          body: a.hide ? 'Automatic payment' : `${formatTND(u.amount)}TND`,
+          title: u.save ? `${u.label.slice(3)} gets its money tomorrow` : `${u.label} is paid tomorrow`,
+          body: a.hide ? `Automatic ${u.save ? 'saving' : 'payment'}` : `${formatTND(u.amount)}TND`,
         },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when },
       });

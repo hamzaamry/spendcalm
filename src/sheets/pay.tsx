@@ -326,7 +326,8 @@ export function Check({ arg }: { arg?: string }) {
   const diffs = cs.map((c) => ({ c, d: (read(c) ?? c.bal) - c.bal })).filter((x) => x.d);
   const why = (id: string, d: number) => {
     const e = m.tookEarly(id, d);
-    if (e) return `missing. That's ${e.j.name}, so it won't leave again on ${short(e.on)}.`;
+    if (e)
+      return `missing. That's ${e.j.to ? `what goes t${e.j.name.slice(1)}` : e.j.name}, so it won't leave again on ${short(e.on)}.`;
     if (m.isSalary(id, d)) return "more than expected. If it's your salary, it won't be added twice.";
     return d < 0 ? 'missing, saved as Forgotten.' : 'more than expected, saved as Found.';
   };

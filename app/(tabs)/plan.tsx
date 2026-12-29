@@ -1,4 +1,4 @@
-import type { Debt } from '../../src/engine/core';
+import { sortOf, type Debt } from '../../src/engine/core';
 import { useMoney } from '../../src/state/Store';
 import { useUi } from '../../src/ui/Host';
 import { Add, Chip, Empty, Head, Panel, Row, Txt, useFmt } from '../../src/ui/kit';
@@ -35,12 +35,15 @@ function Debts({ dir }: { dir: Debt['dir'] }) {
 export default function Plan() {
   const m = useMoney();
   const ui = useUi();
-  const jobs = (kind: 'in' | 'out' | 'pot', title: string, none = '') => (
+  const canSave = m.s.cards.some((c) => c.type === 'save');
+  const add = (kind: 'in' | 'out' | 'save' | 'pot') =>
+    kind === 'save' && !canSave ? ui.open('cardx', 'save') : ui.open('job', { kind });
+  const jobs = (kind: 'in' | 'out' | 'save' | 'pot', title: string, none = '') => (
     <Panel>
-      <Head title={title} right={<Add label="+ Add" onPress={() => ui.open('job', { kind })} />} />
+      <Head title={title} right={<Add label="+ Add" onPress={() => add(kind)} />} />
       {kind === 'in' && <SalaryRow />}
       <JobRows kind={kind} />
-      {!!none && !m.s.jobs.some((j) => j.kind === kind) && <Empty>{none}</Empty>}
+      {!!none && !m.s.jobs.some((j) => sortOf(j) === kind) && <Empty>{none}</Empty>}
     </Panel>
   );
   return (
@@ -70,6 +73,17 @@ export default function Plan() {
               'out',
               'Paid automatically',
               'Nothing yet. Add rent, a subscription, transport, anything.',
+            ),
+          },
+          {
+            key: 'save',
+            name: 'Goes to savings',
+            node: jobs(
+              'save',
+              'Goes to savings',
+              canSave
+                ? 'Nothing yet. Pick an amount and a goal, and it goes there by itself.'
+                : 'Add a savings card first. Then money can go there by itself.',
             ),
           },
           {

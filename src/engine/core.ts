@@ -18,6 +18,7 @@ export type Job = {
   amt: Millimes;
   kind: 'in' | 'out' | 'pot' | 'basket'; // arrives by itself | paid by itself | saved up for a later bill | monthly limit
   from: string; // card id (where it arrives for 'in'), empty for baskets (any card can pay)
+  to?: Key; // an 'out' that goes to a goal or to savings, instead of being paid
   held: Millimes; // what is in the pot or basket now
   limit?: Millimes;
   freq?: 'month' | 'week';
@@ -82,6 +83,8 @@ export const weekday = (d: ISODate) => {
   return new Date(y, m - 1, dd).getDay() || 7;
 };
 const kid = (k: string) => k.slice(2);
+/** Where it is listed in Plan. */
+export const sortOf = (j: Job) => (j.to ? 'save' : j.kind);
 
 export const DEFAULT_CATS = ['Groceries', 'Going out', 'Transport', 'Clothes', 'Health', 'Bill', 'Other'];
 /** Last day of the month in progress: the day before the next payday after `d`. */
@@ -152,8 +155,36 @@ export class Money {
   sav() {
     return sum(this.s.goals, (g) => g.saved) + this.s.loose;
   }
+  /** What its goal still needs; no limit for anything else. */
+  gap(j: Job) {
+    const g = j.to?.[0] === 'g' && this.goal(kid(j.to));
+    return g ? Math.max(0, g.target - g.saved) : Infinity;
+  }
+  /** What it moves next: the last time, only what the goal still needs. */
+  once(j: Job) {
+    return Math.min(j.amt, this.gap(j));
+  }
+  /** What goes to this goal, or to savings, by itself. */
+  autoTo(k: Key) {
+    return this.s.jobs.find((j) => j.to === k);
+  }
+  /** The day its goal is reached, if nothing else goes in or out. */
+  ready(j: Job): ISODate | undefined {
+    const d = this.next(j);
+    const times = Math.ceil(this.gap(j) / j.amt) - 1; // after the next one
+    if (!d || times > 1200) return undefined;
+    if (j.freq !== 'week') return inMonth(d, times, j.day);
+    const n = j.days!.length;
+    let on = addDays(d, 7 * Math.floor(times / n));
+    for (let i = times % n; i > 0;) if (j.days!.includes(weekday((on = addDays(on, 1))))) i--;
+    return on;
+  }
   hit(j: Job, d: ISODate) {
-    if ((j.kind !== 'out' && j.kind !== 'in') || (j.skip && d <= j.skip)) return false;
+    return !(j.skip && d <= j.skip) && this.gap(j) > 0 && this.falls(j, d);
+  }
+  /** One of its days, asleep or not, and whatever its goal needs. */
+  private falls(j: Job, d: ISODate) {
+    if (j.kind !== 'out' && j.kind !== 'in') return false;
     return j.freq === 'week' ? !!j.days?.includes(weekday(d)) : d === inMonth(d, 0, j.day ?? 1);
   }
   /** How many times `j` is paid from `a` to `b`. */
@@ -185,7 +216,7 @@ export class Money {
     const last = addDays(this.s.end, 366);
     let skip: ISODate | undefined;
     for (let d = this.fresh; d <= last; d = addDays(d, 1)) {
-      if (!this.hit({ ...j, skip: undefined }, d)) continue;
+      if (!this.falls(j, d)) continue;
       if (d > this.s.end && more-- <= 0) break;
       skip = d;
     }
@@ -193,13 +224,16 @@ export class Money {
   }
   /** How many payments after payday it sleeps through. */
   extra(j: Job) {
-    return j.skip ? this.occ({ ...j, skip: undefined }, addDays(this.s.end, 1), j.skip) : 0;
+    let n = 0;
+    if (j.skip)
+      for (let d = addDays(this.s.end, 1); d <= j.skip; d = addDays(d, 1)) if (this.falls(j, d)) n++;
+    return n;
   }
   baskets() {
     return this.s.jobs.filter((j) => j.kind === 'basket');
   }
   held(j: Job) {
-    return j.kind === 'out' ? j.amt * this.occ(j, this.fresh, this.s.end) : j.held;
+    return j.kind === 'out' ? Math.min(this.gap(j), j.amt * this.occ(j, this.fresh, this.s.end)) : j.held;
   }
   cHeld(id: string) {
     return sum(
@@ -584,14 +618,16 @@ export class Money {
   /** `z`: asleep until payday (0), or for that many payments more. */
   saveJob(f: Omit<Job, 'id' | 'held' | 'skip'> & { id?: string; z?: number }) {
     this.amount(f.amt);
-    const name = this.name(f.name);
     const o = f.id ? this.job(f.id) : undefined;
+    if (f.to) this.canSave(f.to, f.from, o);
+    const name = f.to ? `To ${this.nm(f.to)}` : this.name(f.name);
     this.need(
       this.pool().some((c) => c.id === f.from),
       this.pool().length ? 'Pick a card.' : 'Add a card first, in Settings.',
     );
     this.need(f.kind === 'pot' || f.freq !== 'week' || f.days?.length, 'Pick at least one day.');
     const j: Job = { id: o?.id ?? newId(), name, amt: f.amt, kind: f.kind, from: f.from, held: 0 };
+    if (f.to) j.to = f.to;
     if (f.kind === 'pot') {
       if (f.limit) j.limit = f.limit;
       const kept = o?.kind === 'pot' && !this.asleep(o) ? o.held : f.amt;
@@ -613,7 +649,23 @@ export class Money {
     }
     if (o) this.s.jobs[this.s.jobs.indexOf(o)] = j;
     else this.s.jobs.push(j);
-    return `${name} saved${this.asleep(j) ? ', asleep' : ''}.`;
+    return `${j.to ? 'Saved' : `${name} saved`}${this.asleep(j) ? ', asleep' : ''}.`;
+  }
+  private canSave(to: Key, from: string, o?: Job) {
+    this.need(
+      this.s.cards.some((c) => c.type === 'save'),
+      'Add a savings card first.',
+    );
+    this.need(this.live(to), 'Pick a goal.');
+    this.need(
+      this.main().some((c) => c.id === from),
+      this.main().length ? 'Pick a card.' : 'Add a card first, in Settings.',
+    );
+    const other = this.autoTo(to);
+    // two of them would each set money aside for what is missing only once
+    this.need(!other || other === o, `${this.nm(to)} already gets money by itself. Change that one in Plan.`);
+    const g = this.goal(kid(to));
+    this.need(!g || o?.to === to || g.saved < g.target, `${g?.name} is already full.`);
   }
   /** Basket, pot, top-up or automatic payment. Whatever it held is free again. */
   delJob(id: string) {
@@ -635,6 +687,8 @@ export class Money {
       'Add a savings card first.',
     );
     const o = f.id ? this.goal(f.id) : undefined;
+    const auto = o && this.autoTo(`g:${o.id}`);
+    if (auto) auto.name = `To ${g.name}`;
     if (o) Object.assign(o, g);
     else this.s.goals.push({ id: newId(), saved: 0, ...g });
     return 'Goal saved.';
@@ -645,7 +699,9 @@ export class Money {
     this.s.loose += g.saved;
     this.s.goals = this.s.goals.filter((x) => x !== g);
     this.s.gone[`g:${id}`] = g.name;
-    return `${g.name} removed. Its money stays in Savings.`;
+    const auto = this.autoTo(`g:${id}`);
+    if (auto) this.delJob(auto.id);
+    return `${g.name} removed. Its money stays in Savings${auto ? ', and nothing goes there by itself any more' : ''}.`;
   }
   /** `bal` is only used for a new card and for savings; other balances change through check(). */
   saveCard(f: { id?: string; name: string; col: number; type: Card['type']; bal: Millimes }) {
@@ -685,7 +741,9 @@ export class Money {
     this.need(c, 'Already removed.');
     this.need(this.cBal(c) === 0, `${c.name} still has ${T(this.cBal(c))}. Move or correct it first.`);
     this.need(c.type !== 'save' || !this.s.goals.length, 'Remove your goals first.');
-    const used = this.s.jobs.filter((j) => j.kind !== 'basket' && j.from === id).map((j) => j.name);
+    const used = this.s.jobs
+      .filter((j) => (j.kind !== 'basket' && j.from === id) || (c.type === 'save' && j.to))
+      .map((j) => j.name);
     // the last normal card can go: there is no other to choose
     if (this.s.salaryTo === id && this.main().length > 1) used.unshift('Salary');
     this.need(
@@ -765,7 +823,7 @@ export class Money {
     const week = addDays(this.s.date, 7);
     const to = this.s.end > week ? this.s.end : week;
     return this.s.jobs
-      .filter((j) => j.kind === 'out' && j.freq !== 'week' && j.from === id && j.amt === -d)
+      .filter((j) => j.kind === 'out' && j.freq !== 'week' && j.from === id && this.once(j) === -d)
       .map((j) => ({ j, on: this.next(j) ?? '' }))
       .filter((x) => x.on && x.on <= to)
       .sort((a, b) => a.on.localeCompare(b.on))[0];
@@ -790,6 +848,17 @@ export class Money {
       fix: true,
     });
   }
+  /** An automatic payment leaves its card, or moves to savings. */
+  private leave(j: Job, x: Partial<Tx>) {
+    const src: Key = `c:${j.from}`;
+    const a = this.once(j);
+    if (!j.to) return this.rec(j.name, a, 'pay', [[src, -a]], { ...x, src, job: true });
+    const mv: Move[] = [
+      [src, -a],
+      [j.to, a],
+    ];
+    return this.rec(j.name, a, 'move', mv, { ...x, src, sub: `from ${this.nm(src)}` });
+  }
   /** Match the app with the bank. The difference is kept as Forgotten or Found, never as today's spending. */
   check(real: { id: string; bal: Millimes }[]) {
     let n = 0;
@@ -802,9 +871,13 @@ export class Money {
       const src: Key = `c:${c.id}`;
       const e = this.tookEarly(c.id, d);
       if (e) {
-        this.rec(e.j.name, e.j.amt, 'pay', [[src, d]], { src, job: true, jid: e.j.id, skip: e.j.skip ?? '' });
+        this.leave(e.j, { jid: e.j.id, skip: e.j.skip ?? '' });
         e.j.skip = e.on;
-        took.push(` The bank took ${e.j.name} early, so it sleeps now.`);
+        took.push(
+          e.j.to
+            ? ` ${e.j.name} already left the bank, so it sleeps now.`
+            : ` The bank took ${e.j.name} early, so it sleeps now.`,
+        );
       } else this.fixed(src, d);
     }
     if (real.length >= this.pool().length) this.s.chk = false;
@@ -839,9 +912,12 @@ export class Money {
   /** Automatic money the new month needs. */
   nextJobs() {
     const from = this.early ? addDays(this.s.end, 1) : this.fresh;
-    return sum(this.s.jobs, (j) =>
-      j.kind === 'pot' ? this.potAdd(j) : j.kind === 'out' ? j.amt * this.occ(j, from, this.pdEnd()) : 0,
-    );
+    return sum(this.s.jobs, (j) => {
+      if (j.kind === 'pot') return this.potAdd(j);
+      if (j.kind !== 'out') return 0;
+      const gap = this.gap(j) - (this.early ? this.held(j) : 0); // what this month still brings it
+      return Math.min(gap, j.amt * this.occ(j, from, this.pdEnd()));
+    });
   }
   /** Free money that stays from before: what's free now, plus what the baskets give back. */
   carry() {
@@ -874,7 +950,9 @@ export class Money {
     return {
       sal: this.s.salary,
       goals: Object.fromEntries(
-        this.s.goals.filter((g) => g.saved < g.target).map((g) => [g.id, this.per(g)]),
+        this.s.goals
+          .filter((g) => g.saved < g.target && !this.autoTo(`g:${g.id}`)) // or it would be saved twice
+          .map((g) => [g.id, this.per(g)]),
       ),
       baskets: Object.fromEntries(this.baskets().map((j) => [j.id, j.amt])),
       fun: this.baskets().length ? 0 : Math.round(this.s.salary / 100_000) * 10_000,
@@ -958,20 +1036,27 @@ export class Money {
       }
       for (const j of s.jobs) {
         if (!this.hit(j, s.ran)) continue;
-        const x = { src: `c:${j.from}` as Key, d: s.ran, auto: true, jid: j.id };
-        if (j.kind === 'in') this.rec(j.name, j.amt, 'in', [[x.src, j.amt]], x);
-        else this.rec(j.name, j.amt, 'pay', [[x.src, -j.amt]], { ...x, job: true });
+        const x = { d: s.ran, auto: true, jid: j.id };
+        const src: Key = `c:${j.from}`;
+        if (j.kind === 'in') this.rec(j.name, j.amt, 'in', [[src, j.amt]], { ...x, src });
+        else this.leave(j, x);
       }
     }
   }
   /** Monthly automatic payments in the next 30 days, for reminders. */
   upcoming() {
     const to = addDays(this.s.date, 30);
-    const out: { date: ISODate; label: string; amount: Millimes }[] = [];
-    for (const j of this.s.jobs)
-      if (j.kind === 'out' && j.freq !== 'week')
-        for (let d = this.fresh; d <= to; d = addDays(d, 1))
-          if (this.hit(j, d)) out.push({ date: d, label: j.name, amount: j.amt });
+    const out: { date: ISODate; label: string; amount: Millimes; save?: boolean }[] = [];
+    for (const j of this.s.jobs) {
+      if (j.kind !== 'out' || j.freq === 'week') continue;
+      let gap = this.gap(j); // a day can come twice in 30 days, and the first can fill the goal
+      for (let d = this.fresh; d <= to && gap > 0; d = addDays(d, 1)) {
+        if (!this.hit(j, d)) continue;
+        const amount = Math.min(j.amt, gap);
+        gap -= amount;
+        out.push({ date: d, label: j.name, amount, ...(j.to && { save: true }) });
+      }
+    }
     return out.sort((a, b) => a.date.localeCompare(b.date));
   }
 }

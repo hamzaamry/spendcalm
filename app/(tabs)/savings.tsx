@@ -1,9 +1,13 @@
+import { useIsFocused } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
-import type { Goal } from '../../src/engine/core';
+import { since, type Goal } from '../../src/engine/core';
 import { useMoney } from '../../src/state/Store';
 import { monthYear } from '../../src/ui/date';
 import { useUi } from '../../src/ui/Host';
 import { Cta, H, Icon, Mute, Num, Panel, Ring, Row, Tap, Txt, useFmt, type IconName } from '../../src/ui/kit';
+import { fills } from '../../src/ui/money';
+import { ms } from '../../src/ui/motion';
 import { Screen } from '../../src/ui/Screen';
 import { C, GOALS } from '../../src/ui/theme';
 
@@ -27,10 +31,33 @@ const Act = ({ icon, label, onPress }: { icon: IconName; label: string; onPress:
   </Tap>
 );
 
+const landed = new Set<string>();
+/** What moved into a goal by itself today and I haven't seen arrive: it lands in front of me, once. */
+function useLanding(g: Goal) {
+  const m = useMoney();
+  const here = useIsFocused();
+  const t = since(m.s.tx, m.s.date).find((x) => x.auto && x.mv.some(([k]) => k === `g:${g.id}`));
+  const id = t?.id;
+  const [seen, setSeen] = useState(() => (id && landed.has(id) ? id : undefined));
+  useEffect(() => {
+    if (!here || !id || seen === id) return;
+    const wait = setTimeout(() => {
+      landed.add(id);
+      setSeen(id);
+    }, ms(1100));
+    return () => clearTimeout(wait);
+  }, [here, id, seen]);
+  return t && seen !== id ? Math.min(t.a, g.saved) : 0;
+}
+
 function GoalPanel({ g, c }: { g: Goal; c: string }) {
   const m = useMoney();
   const { T } = useFmt();
   const ui = useUi();
+  const auto = m.autoTo(`g:${g.id}`);
+  const coming = useLanding(g);
+  const saved = g.saved - coming;
+  const next = coming ? g.saved : auto ? g.saved + m.once(auto) : 0;
   return (
     <Tap
       onPress={() => ui.open('goalv', g.id)}
@@ -43,22 +70,24 @@ function GoalPanel({ g, c }: { g: Goal; c: string }) {
         gap: 16,
       }}
     >
-      <Ring p={g.saved / g.target} size={84} c={c}>
+      <Ring p={saved / g.target} next={next / g.target} size={84} c={c}>
         <Txt w={600} s={18} maxFontSizeMultiplier={1.1}>
-          {Math.floor(Math.min(1, g.saved / g.target) * 100)}%
+          {Math.floor(Math.min(1, saved / g.target) * 100)}%
         </Txt>
       </Ring>
       <View style={{ flex: 1 }}>
         <H>{g.name}</H>
         <Txt w={600} s={16} style={{ marginTop: 2, marginBottom: 5 }}>
-          {T(g.saved)} <Mute w={500}>of {T(g.target)}</Mute>
+          {T(saved)} <Mute w={500}>of {T(g.target)}</Mute>
         </Txt>
         <Mute>
           {g.saved >= g.target
             ? 'Goal reached'
-            : g.by && !m.late(g)
-              ? `${T(m.per(g))} a month until ${monthYear(g.by)}`
-              : `${T(g.target - g.saved)} to go${g.by ? `, planned for ${monthYear(g.by)}` : ''}`}
+            : auto
+              ? fills(m, auto, T)
+              : g.by && !m.late(g)
+                ? `${T(m.per(g))} a month until ${monthYear(g.by)}`
+                : `${T(g.target - g.saved)} to go${g.by ? `, planned for ${monthYear(g.by)}` : ''}`}
         </Mute>
       </View>
     </Tap>
@@ -91,6 +120,7 @@ export default function Savings() {
     { v: m.s.loose, c: C.grey },
   ].filter((x) => x.v > 0);
   const first = goals[0];
+  const auto = m.autoTo('l:');
   return (
     <Screen
       top={
@@ -153,7 +183,7 @@ export default function Savings() {
               <Panel style={{ paddingVertical: 10 }}>
                 <Row
                   title="Not in a goal"
-                  sub={goals.length ? 'Tap to give it one' : 'Money you saved'}
+                  sub={auto ? fills(m, auto, T) : goals.length ? 'Tap to give it one' : 'Money you saved'}
                   right={T(m.s.loose)}
                   onPress={() =>
                     first ? ui.open('move', { from: 'l:', to: `g:${first.id}` }) : ui.open('goal')

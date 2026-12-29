@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, useAnimatedValue, View } from 'react-native';
-import type { Card, Job, Money, PaydayForm } from '../engine/core';
+import type { Card, Job, Key, Money, PaydayForm } from '../engine/core';
 import { Say, sum } from '../engine/core';
 import { parseBalance, toInput } from '../engine/money';
 import { daysBetween, monthsBetween } from '../engine/period';
@@ -15,47 +15,74 @@ import {
   Chips,
   Field,
   H,
+  Icon,
   Label,
   Line,
   Mute,
   Num,
   PriceInput,
+  Ring,
   Row,
   Tap,
   Txt,
   useFmt,
   type Option,
 } from '../ui/kit';
-import { onDays } from '../ui/money';
+import { fills, onDays } from '../ui/money';
 import { EASE, ms } from '../ui/motion';
-import { C, CARD_NAMES, CARDS, FONT } from '../ui/theme';
+import { C, CARD_NAMES, CARDS, FONT, GOALS } from '../ui/theme';
 import { Body, change, freeChange, Save, soft, typed, useShort, useTry } from './form';
 import { Gone } from './pay';
 
-/** The card on top of a form. A tap puts it to sleep, or wakes it up. */
+/** The card on top of a form. A tap puts it to sleep, or wakes it up. `from` and `to`: where it takes its money, and what it fills. */
 function Tuck({
   z,
   date,
+  from,
+  to,
   onPress,
   children,
 }: {
   z: boolean;
   date: string;
+  from?: string;
+  to?: { name: string; ring: ReactNode };
   onPress: () => void;
   children: ReactNode;
 }) {
+  const card = (
+    <Tap
+      flat
+      onPress={onPress}
+      accessibilityRole="switch"
+      accessibilityLabel="Asleep: it doesn't touch your money"
+      accessibilityState={{ checked: z }}
+      style={{ paddingHorizontal: 12, paddingBottom: 10 }}
+    >
+      <Sleeper k={to ? 1.8 : 2.4} z={z} date={date} />
+    </Tap>
+  );
+  const side = (what: ReactNode, name?: string) => (
+    <View style={{ flex: 1, alignItems: 'center' }}>
+      <View style={{ height: 96, justifyContent: 'center' }}>{what}</View>
+      <Txt w={600} numberOfLines={1}>
+        {name}
+      </Txt>
+    </View>
+  );
   return (
     <View style={{ alignItems: 'center', marginTop: 18 }}>
-      <Tap
-        flat
-        onPress={onPress}
-        accessibilityRole="switch"
-        accessibilityLabel="Asleep: it doesn't touch your money"
-        accessibilityState={{ checked: z }}
-        style={{ paddingHorizontal: 12, paddingBottom: 10 }}
-      >
-        <Sleeper k={2.4} z={z} date={date} />
-      </Tap>
+      {to ? (
+        <View style={{ flexDirection: 'row', alignSelf: 'stretch' }}>
+          {side(card, from)}
+          <View style={{ height: 96, justifyContent: 'center' }}>
+            <Icon name="to" c={C.mu} />
+          </View>
+          {side(to.ring, to.name)}
+        </View>
+      ) : (
+        card
+      )}
       <View style={{ minHeight: 42, justifyContent: 'center', marginTop: 6 }}>{children}</View>
     </View>
   );
@@ -159,7 +186,12 @@ export function BasketForm({ arg }: { arg?: string }) {
 }
 
 const cardChips = (cs: Card[]): Option[] => cs.map((c) => [c.id, c.name, undefined, CARDS[c.col]]);
-const NEW = { in: 'New top-up', out: 'New automatic payment', pot: 'Save up for a bill' };
+const NEW = {
+  in: 'New top-up',
+  out: 'New automatic payment',
+  save: 'New automatic saving',
+  pot: 'Save up for a bill',
+};
 const NAMES = {
   in: 'Pluxee, meal vouchers…',
   out: 'Rent, a subscription…',
@@ -171,14 +203,28 @@ const sleeps = (m: Money, o?: Job) => {
   if (!o || !o.skip || !m.asleep(o)) return undefined;
   return o.kind === 'pot' ? 0 : o.skip >= m.fresh ? m.extra(o) : undefined;
 };
+/** Where an automatic saving can go: what isn't full and doesn't get money by itself yet, plus where it goes now. */
+const savings = (m: Money, o?: Job): Option[] =>
+  (
+    [
+      ...m.s.goals
+        .map((g, i): Option => [`g:${g.id}`, g.name, undefined, GOALS[i % GOALS.length]])
+        .filter(([k]) => m.goal(k.slice(2))!.saved < m.goal(k.slice(2))!.target || k === o?.to),
+      ['l:', m.s.goals.length ? 'No goal' : 'Savings'],
+    ] as Option[]
+  ).filter(([k]) => k === o?.to || !m.autoTo(k as Key));
 /** `arg`: one to edit, or the kind of a new one. Without it, the form asks. */
-export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' } }) {
+export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'save' | 'pot' } }) {
   const m = useMoney();
   const { say } = useStore();
   const id = typeof arg === 'string' ? arg : undefined;
   const o = id ? m.job(id) : undefined;
-  const kind = (o?.kind ?? (typeof arg === 'object' ? arg.kind : 'out')) as 'in' | 'out' | 'pot';
+  const asked = typeof arg === 'object' ? arg.kind : 'out';
+  const saves = o ? !!o.to : asked === 'save';
+  const kind = (o?.kind ?? (saves ? 'out' : asked)) as 'in' | 'out' | 'pot';
   const topUp = kind === 'in';
+  const into = saves ? savings(m, o) : [];
+  const cards = saves ? m.main() : m.pool(); // food money can't be saved
   const [f, setF] = useState(() => ({
     kind,
     name: o?.name ?? '',
@@ -190,20 +236,26 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
     // the salary fills the main card, so a top-up is most likely for the food card
     // asleep: 0 until payday, more for the payments after that
     z: sleeps(m, o),
-    from: o?.from ?? ((topUp && m.pool().find((c) => c.type === 'food')) || m.pool()[0])?.id ?? '',
+    from:
+      o?.from ??
+      ((topUp && cards.find((c) => c.type === 'food')) || (saves && m.salaryCard()) || cards[0])?.id ??
+      '',
+    to: o?.to ?? (into[0]?.[0] as Key | undefined),
   }));
   const set = (x: Partial<typeof f>) => setF((y) => ({ ...y, ...x }));
-  const make = (name: string, amt = typed(f.amt), z = f.z) => {
+  const make = (name: string, amt = typed(f.amt)) => {
     const day = Math.round(Number(f.day));
     if (f.kind !== 'pot' && f.freq === 'month' && !(day >= 1 && day <= 31))
       throw new Say('The day is a number from 1 to 31.');
+    if (saves && !f.to) throw new Say('All your savings already get money by themselves.');
     return {
       id: o?.id,
       name,
       amt,
-      z,
+      z: f.z,
       kind: f.kind as Job['kind'],
       from: f.from,
+      to: saves ? f.to : undefined,
       limit: f.kind === 'pot' ? typed(f.limit) || undefined : undefined,
       freq: f.freq,
       day,
@@ -224,34 +276,63 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
     set({ z: undefined });
     const n = m.copy();
     try {
-      n.saveJob(make('x', 1000, undefined));
+      n.saveJob({ ...make('x', 1000), z: undefined });
     } catch {
       return; // not filled in yet
     }
-    if (n.asleep(mine(n))) say('It has nothing to pay before payday.');
+    if (n.asleep(mine(n))) say(`It has nothing to ${saves ? 'move' : 'pay'} before payday.`);
   };
   // a pot with money in it is never asleep
   const card = f.kind === 'out' || (f.kind === 'pot' && (o?.kind !== 'pot' || m.asleep(o)));
   const asks =
-    f.kind === 'pot' ? 'Starting with the next salary? Tap the card.' : 'Already paid it? Tap the card.';
+    f.kind === 'pot'
+      ? 'Starting with the next salary? Tap the card.'
+      : `Already ${saves ? 'moved' : 'paid'} it? Tap the card.`;
+  const goal = saves && f.to ? m.goal(f.to.slice(2)) : undefined;
+  const fill = {
+    name: f.to ? (m.nm(f.to) ?? '') : '',
+    ring: (
+      <Ring
+        p={goal ? goal.saved / goal.target : 0}
+        next={goal ? (goal.saved + soft(f.amt)) / goal.target : 0}
+        size={84}
+        c={into.find(([k]) => k === f.to)?.[3]}
+      >
+        {goal ? (
+          <Txt w={600} s={18} maxFontSizeMultiplier={1.1}>
+            {Math.floor(Math.min(1, goal.saved / goal.target) * 100)}%
+          </Txt>
+        ) : (
+          <Icon name="sav" />
+        )}
+      </Ring>
+    ),
+  };
   const tell = () => {
     if (!n) return '';
     const j = mine(n);
+    const on = goal && n.ready(j);
+    const late =
+      goal?.by && on && monthsBetween(goal.by, on) > 0 ? `, you planned ${monthYear(goal.by)}` : '';
+    const ready = on ? `. ${goal.name} is ready in ${monthYear(on)}${late}.` : '';
+    return `${told(n, j)}${ready}`.replace('..', '.');
+  };
+  const told = (n: Money, j: Job) => {
     if (j.kind === 'in')
       return `${n.nm(`c:${j.from}`)} gets ${tnd(j.amt)} ${j.freq === 'week' ? onDays(j.days!) : `on ${short(n.next(j)!)}`}. You don't have to do anything.`;
     const free = freeChange(m, n);
     const still = free || `Still ${tnd(n.free())} free.`;
     if (j.kind === 'pot') return n.asleep(j) ? `It starts with your next salary. ${still}` : free;
     if (n.asleep(j)) return `It doesn't touch your money before that. ${still}`;
-    const times = n.occ(j, n.fresh, n.s.end);
+    const times = Math.min(n.occ(j, n.fresh, n.s.end), Math.ceil(n.gap(j) / j.amt)); // it stops when the goal is full
     if (times > 1) return `${plural(times, 'time')} before the ${nth(m.s.payDay)}. ${free}`.trim();
     return `Leaves on ${short(n.next(j)!)}. ${free}`.trim();
   };
   const from = (
     <>
       <Label>{topUp ? 'Into which card?' : 'From'}</Label>
-      {m.pool().length ? (
-        <Chips value={f.from} options={cardChips(m.pool())} onChange={(from) => set({ from })} />
+      {cards.length ? (
+        <Chips value={f.from} options={cardChips(cards)} onChange={(from) => set({ from })} />
       ) : (
         <Mute>Add a card first, in Settings.</Mute>
       )}
@@ -267,10 +348,18 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
         />
       }
     >
-      <H>{o ? 'Edit' : NEW[f.kind]}</H>
+      <H>{o ? 'Edit' : NEW[saves ? 'save' : f.kind]}</H>
       {card && (
-        <Tuck z={z} date={next ? short(next) : payday(m)} onPress={tap}>
-          {!z ? (
+        <Tuck
+          z={z}
+          date={next ? short(next) : payday(m)}
+          from={m.nm(`c:${f.from}`)}
+          to={saves ? fill : undefined}
+          onPress={tap}
+        >
+          {goal && goal.saved >= goal.target ? (
+            <Txt>{goal.name} is full, so nothing moves</Txt>
+          ) : !z ? (
             <Txt>{asks}</Txt>
           ) : f.kind === 'pot' || !next ? (
             <Txt>Asleep until payday</Txt>
@@ -295,7 +384,7 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
           )}
         </Tuck>
       )}
-      {(o ? !topUp : !arg) && (
+      {(o ? !topUp && !saves : !arg) && (
         <>
           <Label>What should it do?</Label>
           <Chips
@@ -308,7 +397,14 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
           />
         </>
       )}
-      <Field label="Name" placeholder={NAMES[f.kind]} value={f.name} onChangeText={(name) => set({ name })} />
+      {!saves && (
+        <Field
+          label="Name"
+          placeholder={NAMES[f.kind]}
+          value={f.name}
+          onChangeText={(name) => set({ name })}
+        />
+      )}
       <Field
         label={f.kind === 'pot' ? 'How much each month, in TND' : 'Amount in TND'}
         placeholder="50"
@@ -317,6 +413,12 @@ export function JobForm({ arg }: { arg?: string | { kind: 'in' | 'out' | 'pot' }
         onChangeText={(amt) => set({ amt })}
       />
       {topUp && from}
+      {saves && !!into.length && (
+        <>
+          <Label>Into</Label>
+          <Chips value={f.to} options={into} onChange={(to) => set({ to: to as Key })} />
+        </>
+      )}
       {f.kind === 'pot' ? (
         <Field
           label="Stop when it reaches (optional)"
@@ -392,12 +494,15 @@ export function GoalForm({ arg }: { arg?: string | { amt: string; mon: number } 
   );
   if (id && !g) return <Gone />;
   const now = n && (g ? n.goal(g.id)! : n.s.goals[n.s.goals.length - 1]);
+  const auto = now && n!.autoTo(`g:${now.id}`);
   return (
     <Body
       foot={
         <Save
           go={go}
-          preview={now?.by ? `Save ${tnd(n!.per(now))} a month to be ready.` : ''}
+          preview={
+            auto ? `${fills(n!, auto, tnd)}.` : now?.by ? `Save ${tnd(n!.per(now))} a month to be ready.` : ''
+          }
           extra={g ? [{ label: 'Remove it', red: true, go: (x) => x.delGoal(g.id) }] : []}
         />
       }
@@ -797,7 +902,11 @@ export function Payday() {
         Here's a suggestion. Change what you want.
       </Mute>
       {carry !== 0 && <Row title={before[0]} sub={before[1]} right={(carry > 0 ? '+' : '') + tnd(carry)} />}
-      <Row title="Automatic" sub="what you added in Plan" right={tnd(m.nextJobs())} />
+      <Row
+        title="Automatic"
+        sub={`what you added in Plan${m.s.jobs.some((j) => j.to) ? ', savings included' : ''}`}
+        right={tnd(m.nextJobs())}
+      />
       {goals.map((g) => (
         <Stepper
           key={g.id}
