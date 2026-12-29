@@ -881,3 +881,156 @@ test('the first month starts on the last payday, so its payments show in Stats',
   m.saveSalary({ amt: K(2000), day: 25 });
   expect(m.start).toBe('2026-12-01'); // never moved once there is something in it
 });
+
+/** 3 January, 550TND free, Trip has 900 of 1500TND. */
+const saving = (x: object = {}) => {
+  const m = demo();
+  m.saveJob({ name: '', amt: K(150), kind: 'out', to: 'g:22', freq: 'month', day: 5, from: '1', ...x });
+  const j = () => m.s.jobs[m.s.jobs.length - 1];
+  return { m, j, trip: () => m.goal('22')!.saved / 1000 };
+};
+
+test('money goes to a goal by itself: set aside, moved on its day, in the history, and never spending', () => {
+  const { m, j, trip } = saving();
+  expect([m.free(), m.sav(), j().name, m.asleep(j())]).toEqual([K(400), K(2300), 'To Trip', false]);
+  const today = m.left();
+  m.roll('2027-01-05'); // rent leaves too
+  expect([m.free(), m.sav(), trip(), m.card('1')!.bal]).toEqual([K(400), K(2450), 1050, K(647.5)]);
+  expect([m.spentToday(), m.left() >= today, m.asleep(j()), m.next(j())]).toEqual([
+    0,
+    true,
+    true,
+    '2027-02-05',
+  ]);
+  expect(last(m)).toMatchObject({
+    w: 'To Trip',
+    k: 'move',
+    a: K(150),
+    sub: 'from Attijari',
+    auto: true,
+    src: 'c:1',
+  });
+  m.delTx(last(m).id);
+  expect([trip(), m.card('1')!.bal]).toEqual([900, K(797.5)]);
+});
+
+test('a goal takes only what it still needs, then nothing more is set aside or moved', () => {
+  const { m, j, trip } = saving({ amt: K(250) });
+  expect([m.ready(j()), m.once(j())]).toEqual(['2027-03-05', K(250)]);
+  m.roll('2027-02-05');
+  expect([trip(), m.once(j())]).toEqual([1400, K(100)]);
+  m.roll('2027-02-28'); // the new month sets only the rest aside
+  expect(m.held(j())).toBe(K(100));
+  m.roll('2027-06-30');
+  expect([trip(), m.held(j()), m.next(j()), m.asleep(j())]).toEqual([1500, 0, undefined, true]);
+  expect(m.s.tx.filter((t) => t.jid === j().id).map((t) => t.a / 1000)).toEqual([100, 250, 250]);
+  m.transfer({ amt: K(200), from: 'g:22', to: 'c:1' }, T); // I took some out: it starts again
+  expect([m.next(j()), m.once(j())]).toEqual(['2027-07-05', K(200)]);
+});
+
+test('days of the week: what is set aside never passes the goal, and the day it is ready is right', () => {
+  const { m, j, trip } = saving({ freq: 'week', days: [1, 4], amt: K(130) }); // 600 to go: 5 times
+  expect(m.held(j())).toBe(K(600));
+  const ready = m.ready(j())!;
+  m.roll(addDays(ready, -1));
+  expect(trip()).toBe(1420);
+  m.roll(ready);
+  expect(trip()).toBe(1500);
+});
+
+test('payday never asks for a goal that fills by itself, and counts its money once', () => {
+  const plain = demo();
+  const { m } = saving();
+  for (const x of [plain, m]) x.roll('2027-01-25');
+  expect(Object.keys(plain.paydaySuggestion().goals)).toEqual(['21', '22']);
+  expect(Object.keys(m.paydaySuggestion().goals)).toEqual(['21']);
+  expect(m.nextJobs() - plain.nextJobs()).toBe(K(150));
+  const f = m.paydaySuggestion();
+  const left = m.paydayLeft(f);
+  m.payday(f);
+  expect(m.free()).toBe(left);
+  // a few days early, when this month still brings the goal its last money
+  const early = saving({ amt: K(600), day: 24 }).m;
+  early.roll('2027-01-20');
+  const e = early.paydaySuggestion();
+  const rest = early.paydayLeft(e);
+  early.payday(e);
+  expect(early.free()).toBe(rest);
+});
+
+test('an automatic saving follows its goal: a new name, no second one, and gone with it', () => {
+  const { m, j } = saving();
+  const again = (x: object) => () =>
+    m.saveJob({ name: '', amt: K(10), kind: 'out', freq: 'month', day: 1, from: '1', ...x });
+  expect(again({ to: 'g:22' })).toThrow('Trip already gets money by itself');
+  expect(again({ to: 'g:no' })).toThrow('Pick a goal.');
+  expect(again({ to: 'l:', from: '2' })).toThrow('Pick a card.'); // food money can't be saved
+  m.saveGoal({ id: '22', name: 'Japan', amt: K(1500), mon: 6 });
+  expect(j().name).toBe('To Japan');
+  expect(again({ id: j().id, to: 'g:22' })).not.toThrow();
+  expect(m.delGoal('22')).toContain('nothing goes there by itself');
+  expect(m.s.jobs.some((x) => x.to)).toBe(false);
+  expect(again({ to: 'l:' })).not.toThrow();
+  m.roll('2027-02-01');
+  expect([last(m).w, m.s.loose]).toEqual(['To Savings', K(910)]);
+  m.s.goals = [];
+  m.s.loose = 0;
+  expect(() => m.delCard('3', T)).toThrow('To Savings still uses it');
+});
+
+test('a saving the bank moved early: the balance check moves it, and it never leaves twice', () => {
+  const { m, j, trip } = saving({ day: 8 });
+  expect(m.check([{ id: '1', bal: m.card('1')!.bal - K(150) }])).toContain('To Trip already left the bank');
+  expect([trip(), last(m).k, m.spentToday()]).toEqual([1050, 'move', K(8)]);
+  expect(m.next(j())).toBe('2027-02-08');
+  m.delTx(last(m).id);
+  expect([trip(), m.next(j())]).toEqual([900, '2027-01-08']);
+});
+
+test('messages about money that went to savings by itself', () => {
+  const tx = (...ks: Tx['k'][]) =>
+    ks.map((k) => ({ w: k === 'move' ? 'To Trip' : 'Rent', a: K(5), k }) as Tx);
+  expect(whatRan(tx('move'), T)).toBe(`${T(K(5))} moved to Trip.`);
+  expect(whatRan(tx('pay', 'pay', 'move'), T)).toBe(
+    '2 automatic payments were made. Money went to savings once.',
+  );
+  expect(saving().m.upcoming()[0]).toMatchObject({ label: 'Rent' });
+  expect(
+    saving()
+      .m.upcoming()
+      .find((u) => u.save),
+  ).toEqual({
+    date: '2027-01-05',
+    label: 'To Trip',
+    amount: K(150),
+    save: true,
+  });
+});
+
+test('a saving that sleeps keeps sleeping while its goal is full, even when I edit it', () => {
+  const { m, j } = saving({ z: 2 });
+  const asleepUntil = j().skip;
+  expect([m.next(j()), m.extra(j())]).toEqual(['2027-04-05', 2]);
+  m.goal('22')!.saved = K(1500);
+  expect([m.next(j()), m.extra(j())]).toEqual([undefined, 2]);
+  m.saveJob({ ...j(), amt: K(100), z: m.extra(j()) });
+  expect(j().skip).toBe(asleepUntil);
+  m.goal('22')!.saved = K(900);
+  expect(m.next(j())).toBe('2027-04-05');
+});
+
+test('no reminder for a saving once an earlier one fills the goal', () => {
+  const { m } = saving({ amt: K(400), day: 31 });
+  const told = () =>
+    m
+      .upcoming()
+      .filter((u) => u.save)
+      .map((u) => [u.date, u.amount / 1000]);
+  m.s.date = m.s.ran = '2027-01-30';
+  expect(told()).toEqual([
+    ['2027-01-31', 400],
+    ['2027-02-28', 200],
+  ]);
+  m.goal('22')!.saved = K(1100);
+  expect(told()).toEqual([['2027-01-31', 400]]);
+});

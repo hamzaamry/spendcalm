@@ -13,6 +13,7 @@ import {
   Plus,
   Repeat,
   ArrowLeftRight,
+  ArrowRight,
   SlidersHorizontal,
   ChartNoAxesColumn,
   Wallet,
@@ -323,6 +324,7 @@ const ICONS = {
   outw: ArrowUpRight,
   inw: ArrowDownLeft,
   swap: ArrowLeftRight,
+  to: ArrowRight,
   eye: Eye,
   shut: EyeClosed,
   copy: Copy,
@@ -487,22 +489,28 @@ export function Arc({
     </Svg>
   );
 }
+/** `next`: how far it will be soon, in a paler colour. */
 export function Ring({
   p,
+  next = 0,
   size,
   c = C.ac,
   children,
 }: {
   p: number;
+  next?: number;
   size: number;
   c?: string;
   children?: ReactNode;
 }) {
   const to = Math.max(0, Math.min(1, p || 0));
   const v = useTween(to, { ms: 600, delay: 100 });
+  const soon = useTween(Math.max(to, Math.min(1, next || 0)), { ms: 600, delay: 100 });
+  const arc = { size, r: size * 0.45, width: size * 0.09 };
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Arc v={v} size={size} r={size * 0.45} width={size * 0.09} c={c} bg={C.ring} on={to > 0} />
+      {next > to && <Arc {...arc} v={soon} c={`${c}9e`} bg={C.ring} on />}
+      <Arc {...arc} v={v} c={c} bg={next > to ? 'transparent' : C.ring} on={to > 0} />
       {children}
     </View>
   );

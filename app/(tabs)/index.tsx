@@ -187,7 +187,7 @@ function Bills() {
         contentContainerStyle={{ paddingHorizontal: 18, gap: 8 }}
       >
         {m.s.jobs
-          .filter((j) => j.kind === 'pot' || (j.kind === 'out' && m.held(j) > 0))
+          .filter((j) => j.kind === 'pot' || (j.kind === 'out' && !j.to && m.held(j) > 0))
           .map((j) => (
             <Tap key={j.id} onPress={() => ui.open('job', j.id)} style={tile}>
               <Badge j={j} bg={C.s3} />

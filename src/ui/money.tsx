@@ -1,11 +1,12 @@
 import { useIsFocused } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Animated, useAnimatedValue, View } from 'react-native';
-import { since, weekday, type Card, type Job, type Tx } from '../engine/core';
+import { since, sortOf, weekday, type Card, type Job, type Money, type Tx } from '../engine/core';
+import { monthsBetween } from '../engine/period';
 import type { ISODate } from '../engine/types';
 import { useMoney } from '../state/Store';
 import { Sleeper } from './Calm';
-import { dd, month, short, WD } from './date';
+import { dd, month, monthYear, nth, short, WD } from './date';
 import { useUi } from './Host';
 import { Add, Circ, Empty, H, Icon, Line, Mute, Ring, Row, Tap, Txt, useFmt } from './kit';
 import { EASE, ms } from './motion';
@@ -55,6 +56,13 @@ export const onDays = (days: number[]) => {
   if (days.length === 7) return 'every day';
   if (days.join() === '1,2,3,4,5') return 'on Mon to Fri';
   return `on ${days.map((d) => WD[d - 1]).join(', ')}`;
+};
+/** "150TND on the 5th, ready in Aug 2027" */
+export const fills = (m: Money, j: Job, T: (x: number) => string) => {
+  const g = j.to && m.goal(j.to.slice(2));
+  const on = g && m.ready(j);
+  const late = g && g.by && on && monthsBetween(g.by, on) > 0 ? `, planned for ${monthYear(g.by)}` : '';
+  return `${T(m.once(j))} ${j.freq === 'week' ? onDays(j.days!) : `on the ${nth(j.day!)}`}${on ? `, ready in ${monthYear(on)}${late}` : ''}`;
 };
 // how each card looked the last time I saw it, so it falls asleep or wakes up in front of me and not behind my back
 const seen = new Map<string, boolean>();
@@ -121,7 +129,7 @@ function SleepRow({ j, i }: { j: Job; i: number }) {
           ? `leaves on ${short(next)}`
           : undefined;
   const pot = j.kind === 'pot';
-  const amount = T(m.held(j) || j.amt);
+  const amount = T(m.held(j) || m.once(j) || j.amt);
   return (
     <Row
       left={<Sleeper k={0.9} z={z} paid={paid} />}
@@ -130,7 +138,15 @@ function SleepRow({ j, i }: { j: Job; i: number }) {
           {j.name}
         </Txt>
       }
-      sub={z ? (pot || !next ? 'asleep until payday' : `asleep, next one ${short(next)}`) : awake}
+      sub={
+        !m.gap(j)
+          ? 'goal reached'
+          : z
+            ? pot || !next
+              ? 'asleep until payday'
+              : `asleep, next one ${short(next)}`
+            : awake
+      }
       right={
         <Leaves go={z && moved && paid} dim={z}>
           {amount}
@@ -141,7 +157,7 @@ function SleepRow({ j, i }: { j: Job; i: number }) {
   );
 }
 
-export function JobRows({ kind }: { kind: 'in' | 'out' | 'pot' }) {
+export function JobRows({ kind }: { kind: 'in' | 'out' | 'save' | 'pot' }) {
   const m = useMoney();
   const { T } = useFmt();
   const ui = useUi();
@@ -153,7 +169,7 @@ export function JobRows({ kind }: { kind: 'in' | 'out' | 'pot' }) {
   return (
     <>
       {m.s.jobs
-        .filter((j) => j.kind === kind)
+        .filter((j) => sortOf(j) === kind)
         .map((j, i) =>
           j.kind === 'out' || m.asleep(j) ? (
             <SleepRow key={j.id} j={j} i={i} />
